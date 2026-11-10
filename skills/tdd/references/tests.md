@@ -29,11 +29,30 @@ Do not delete the original input automatically when adding a contrast. Empty
 and populated state can detect different faults. Several assertions or parameter
 rows are justified when they distinguish required outcomes, not merely more values.
 
+Make every input of the expected value explicit: clock, household mode,
+ownership and capability. A test that uses the real clock can fail when the
+schedule changes mode. Derive the expected value from the complete input set and
+the owning rule, not from one source or the current output. Calibration narrows
+native bounds; it never widens them.
+
+A published record is not every raw evaluation. A heartbeat filter can keep an
+older diagnostic when two evaluations reach the same conclusion. Observe a
+boundary where the conclusion changes, or qualify the record. Do not force
+publication or change the expected value to fit stale metadata.
+
 ## Doubles have proof limits
 
 A fake DOM that invents IDs cannot prove real HTML wiring. A payload assertion
 cannot prove backend holds or physical output. A fake recorder with zero calls
 cannot prove that another path made no real I/O. Keep those boundaries explicit.
+
+A request-factory test or a client spy is not ingress proof. When a field must
+reach the device, trace every maintained hop: generated bridge and script,
+adapter, and readback normalization. Prove the actual path.
+
+A terminal UI check waits for a complete relevant frame, not a title, and sends
+the key sequences that the terminal negotiated (curses can select application
+keys). A partial repaint or a wrong key sequence is not an app defect.
 
 Source/format checks are usually weak behavior proof: dead code or a comment can
 satisfy them. They can still validate real asset bindings, schema or approved
@@ -49,6 +68,11 @@ For ordinary business retrieval, prefer the retrieval interface over inspecting
 an internal table. For persistence, rollback and cleanup contracts, a full store
 comparison plus real reload and public projections may be necessary. Do not invent
 a new production API merely to avoid inspecting storage that the contract owns.
+
+State where an injected fault occurs: before effects, after partial effects, or
+after completion. Retained memory or a successful retry does not prove durable
+atomicity. A mutator that raises without changing its input does not prove
+rollback of an in-place change.
 
 ## Removing or folding tests
 

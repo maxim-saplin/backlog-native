@@ -153,6 +153,10 @@ With understood failures resolved and required tests green:
   proves the risk adequately. Do not add wrappers only to make mocking easy.
 - Run the smallest affected tests, then the appropriate regression selection.
   Do not treat runtime/coverage/count/LOC targets as proof of test value.
+- To claim that a failure existed before your change, run it at the
+  session-start commit in a throwaway `git worktree`. The current HEAD can
+  already hold your commits, and `git stash` leaves untracked new tests that
+  break collection.
 
 See [refactoring](references/refactoring.md), [interfaces](references/interface-design.md)
 and [deep modules](references/deep-modules.md). These are design tools, not a

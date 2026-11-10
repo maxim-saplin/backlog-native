@@ -53,6 +53,16 @@ and one repository writer if shared writes cannot be safely coordinated.
 A new phase supersedes old task-specific permission; uncertainty stops the
 **affected** action, not unrelated permitted work. Repeated drift needs a bounded
 fresh context, reassignment or simplification, not indefinite rebriefing.
+Bind a run permission to the current checkpoint and artifact hash; reject a
+queued command for an older candidate unless the parent names a deliberate replay.
+A patch that applies is not a patch in the right place: after integration, compare
+each owned function with the reviewed candidate and run the full module. Create
+output directories first and stop a command batch when a `cd` or path step fails.
+Export a validation copy from an immutable commit ID, not `HEAD`; a directory name
+is not provenance. Supervise a runtime check at its failure boundary: run one named
+case or coherent batch, report the first failure and restore state, and stop
+dependent retries until the parent triages. A missing process does not prove the
+restored state was reached.
 
 ## Bootstrap and preflight
 
