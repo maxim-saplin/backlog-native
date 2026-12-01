@@ -104,6 +104,8 @@ If any of the three is missing, write nothing.
 
 A grill session produces a sharpened glossary and a patched spec — it does **not** produce a PRD. There is no separate requirements document to write: the spec *is* the artifact, and it is durable rather than per-feature.
 
+A plan that changes a mechanism because of a measured problem is settled only after the **cause check**. Write one sentence that says how the design stops the measured cause. Then ask: "Under this design, does the cause still occur?" Show both to the user. If the cause still occurs, the design is wrong; continue the grill, do not hand off. Example: a change-driven engine does not stop wake-ups from a sensor that changes every second.
+
 When the plan is settled, hand off to the `to-issues` skill, which reads the spec and glossary directly and breaks the work into `issues/`.
 
 </supporting-info>

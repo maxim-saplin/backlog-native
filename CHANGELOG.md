@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Check a design against the measured cause before filing issues: `grill-me` ends a mechanism change with one sentence on how the design stops the cause, shown to the user; `to-issues` does not slice without it. Slice a replacement as build → measure on the real target → switch, with no equivalence machinery (dual replay, shadow, fallback) unless asked. One goal per breakdown. `orchestrate-issues` reviews a new mechanism's design before the first build, treats repeated fix rounds as a design signal, does not accept agreement with the replaced system as proof, and stops (disarms hooks) when done. From a field sprint where a change-driven design could not stop a 1 Hz cause.
+
 - Put human attention first in `STATUS.md`: a numbered **Needs you** section directly under the goal lists every open decision, approval or human-only action, including questions asked in chat and still unanswered, each with a recommendation and what waits on it. Answered items leave the brief and are recorded in their issue; `Needs you: nothing.` when none.
 
 - Keep `STATUS.md` in place until a human reviews and acknowledges the disposition of the whole sprint or assignment. A timer expiring, a lane closing or an agent handoff is not approval to remove it; show actual paused, blocked or review-pending states.

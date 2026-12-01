@@ -45,7 +45,7 @@ Read the glossary for domain vocabulary before drafting. Discover the spec; do n
 
 Pick the mode before starting — most requests are the second kind.
 
-**Breakdown mode** — new scope from a plan or spec section that needs several dependent slices. Run the full process below, quiz included.
+**Breakdown mode** — new scope from a plan or spec section that needs several dependent slices. Run the full process below, quiz included. One breakdown has one goal: independent work found while slicing (for example a hardware or data migration) gets its own breakdown, not slices in this one. For a mechanism change made because of a measured problem, get the cause sentence from `grill-me` (how the design stops the measured cause) before you draft. If there is none, ask for it once; do not file slices for a design that leaves the cause in place.
 
 **Straggler mode** — one self-contained follow-up: a bug, a doc-sync gap, a small behavior change noticed while doing something else, or a **regression** in already-delivered behavior. In a maturing project most requests are this shape. Skip steps 3 and 4 entirely: write the single issue file, append one BACKLOG row with `Blocked by` → `—`, and report the id. Do **not** quiz the user about granularity or dependencies — there is one slice and nothing blocks it. Ask only if the "one issue" turns out to need slicing after all, or if it collides with an issue already `in progress`.
 
@@ -77,6 +77,7 @@ Slices may be `HITL` or `AFK`. HITL slices require human interaction, such as an
 - Each slice delivers a narrow but COMPLETE path through every layer (schema, API, UI, tests)
 - A completed slice is demoable or verifiable on its own
 - Prefer many thin slices over few thick ones
+- Slice a replacement as build → measure on the real target → switch. Do not add slices for equivalence machinery (replay through both versions, shadow mode, fallback to the old path, divergence stores) unless the user asks for it; agreement with the old system does not show that the new one is good
 </vertical-slice-rules>
 
 **The one permitted exception — the scaffold slice.** On a project with no working test runner, the *first* slice is *scaffold and validate*: project skeleton, dependency setup, a working test runner with one trivial passing test, and a way to launch the thing (or an explicit statement that it has no runnable surface). Every other slice is blocked by it. On a fresh tracker that makes it `001`; on an existing one it takes the next free id and becomes a blocker for the remaining slices.

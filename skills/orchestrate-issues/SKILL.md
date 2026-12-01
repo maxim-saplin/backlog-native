@@ -155,7 +155,9 @@ approval tracker is needed.
 Select independent review for a **named uncertainty**, not an automatic tax per
 fix: first shared-runtime behavior, ownership/migration/safety, material
 cross-client contract or unresolved recovery/concurrency risk. Explicit user and
-repository review requirements remain binding.
+repository review requirements remain binding. A new or replaced mechanism gets a
+design review against intent and the measured cause before its first build
+checkpoint; a code review after the build does not replace it.
 
 With no independent reviewer available, perform direct intent/scenario checks
 and record `QA: none (single-agent session; no independent reviewer available)`.
@@ -186,7 +188,9 @@ material hypothesis narrowly, defer nonblocking suggestions or reject findings
 with evidence. A failed review does not automatically authorize all proposed
 repairs. Unresolved safety faults, required behavior or proof block acceptance;
 missing review is not a PASS. Recheck approved fixes, not another broad sweep by
-habit. If rounds create churn, simplify/reassess mechanism and scope.
+habit. Several fix rounds on one checkpoint are a design signal: stop fixing,
+recheck the design against intent and the measured cause, then simplify the
+mechanism or scope.
 
 ## Delivery loop
 
@@ -208,6 +212,9 @@ Other in-progress work is not yours to take over; archived work is not a rerun.
    gap or intent conflict and recheck approved scope only. If cancelled, deferred or
    waiting for review, show the actual state; do not remove or move the brief without
    the whole-assignment human acknowledgment above.
+
+When the done condition is met, stop: disarm any goal or stop hook that would fire
+again. Repeated firing after delivery is noise, not work.
 
 Sequence dependent work and protect shared writers or runtime resources. When an
 outcome blocks, keep other already-authorized, noninterfering outcomes moving where
@@ -232,7 +239,8 @@ Whole-issue acceptance requires:
   headings or an invented app launch.
 - All required criteria are proved. Each `proof: runtime` / `proof: migration`
   has actual observation in the claimed environment, not a restated criterion,
-  file pointer alone, test name or simulated proof of real behavior.
+  file pointer alone, test name or simulated proof of real behavior. Agreement
+  with the system it replaces is not proof; measure the new one against its criteria.
 - Executable work follows the `tdd` per-slice audit: agreed outcome/credible risk,
   maintained SUT, independent oracle/discriminating inputs, cheapest sufficient
   boundary, justified overlap and retained protection when retiring tests. Read
