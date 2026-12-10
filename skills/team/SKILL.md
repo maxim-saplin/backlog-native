@@ -16,7 +16,7 @@ Use one when work spans hours or sessions, a long job needs supervision, or a re
 
 `team init` is run by the user, or by you after interviewing them. Ask for: the teams (harness `pi` or `claude`, one herdr workspace each); each role's name, model, effort and an optional prompt file; whether a cheap watcher is wanted. It writes `.agents/team.toml`, and for Pi teams adds the pinned baseline to the project's `.pi/settings.json` and the compaction extension to `.pi/extensions/`, then ignores `.team/` and runs `team check`. It never edits global Pi or Claude settings; it prints the host-level commands for the user.
 
-`team check` exits non-zero on any failure and prints the fix for each; it installs nothing. Run it before `team up <team>|--all`, and after anything odd. `team status` shows every role; `team restart <team>/<role>` closes and reopens one role on its saved session.
+`team check [<team>]` exits non-zero on any failure and prints the fix for each; it installs nothing. `team up` checks only the teams it starts. Run it before `team up <team>|--all`, and after anything odd. `team status` shows every role; `team restart <team>/<role>` closes and reopens one role on its saved session.
 
 ## Roles
 

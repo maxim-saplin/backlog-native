@@ -29,7 +29,8 @@ def build_parser() -> argparse.ArgumentParser:
     i.add_argument("--skip-permissions", action="store_true", help="set permissions = \"skip\" on every Claude role (unattended; see references/claude-code.md)")
     i.add_argument("--no-install", action="store_true", help="skip `pi install -l` (offline)")
 
-    sub.add_parser("check", help="verify the host and repo; prints fixes, installs nothing")
+    c = sub.add_parser("check", help="verify the host and repo; prints fixes, installs nothing")
+    c.add_argument("team", nargs="?", help="check only what this team needs")
     u = sub.add_parser("up", help="start a team (or --all) in herdr")
     u.add_argument("team", nargs="?")
     u.add_argument("--all", action="store_true")
@@ -98,7 +99,8 @@ def dispatch(args) -> int:
         return wakes.wait_loop(repo, args.id)
     herdr = Herdr()
     if cmd == "check":
-        items = run_checks(repo, None, herdr)
+        roster = load(repo) if args.team else None
+        items = run_checks(repo, roster, herdr, roster.select(args.team) if roster else None)
         print(render(items))
         return EXIT_FAIL if any(i.level == FAIL for i in items) else OK
     roster = load(repo)

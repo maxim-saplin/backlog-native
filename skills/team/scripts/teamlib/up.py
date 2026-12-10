@@ -83,7 +83,7 @@ def start_role(herdr: Herdr, state: State, repo: Path, workspace_id: str, role: 
 def up(repo: Path, roster: Roster, teams: list[Team], herdr: Herdr, skip_check: bool = False) -> list[str]:
     state, out = State(repo), []
     if not skip_check:
-        items = run_checks(repo, roster, herdr)
+        items = run_checks(repo, roster, herdr, teams)
         failures = [i for i in items if i.level == FAIL]
         if failures:
             raise TeamError("Refusing to start; `team check` fails:\n" + render(items))

@@ -124,6 +124,34 @@ class CheckTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertIn("0 failure(s)", r.stdout)
 
+    def test_claude_team_is_not_blocked_by_pi_setup(self):
+        """Mac report: `team up claude` refused because the Pi team had no broker and no installed packages."""
+        r = self.sb.run_team("check")  # fresh repo: Pi baseline missing, no broker
+        self.assertEqual(r.returncode, 1, r.stdout)
+        r = self.sb.run_team("check", "claude")
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertNotIn("pi package", r.stdout)
+        self.assertNotIn("intercom broker", r.stdout)
+        self.assertIn("[  ok] claude", r.stdout)
+        r = self.sb.run_team("up", "claude")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("claude/r&d: started", r.stdout)
+        self.assertNotIn("pi/", r.stdout)
+
+    def test_broker_never_started_warns_but_blocked_broker_fails(self):
+        self.ready()
+        self.sb.stop_broker(leave_files=False)
+        import shutil
+        shutil.rmtree(self.sb.agent_dir / "intercom", ignore_errors=True)
+        r = self.sb.run_team("check", "pi")
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn("[warn] intercom broker", r.stdout)
+        self.assertIn("first Pi role started spawns it", r.stdout)
+        (self.sb.agent_dir / "intercom").write_text("not a directory")  # the 7 Dec replay: nothing can create the socket
+        r = self.sb.run_team("check", "pi")
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("[FAIL] intercom broker", r.stdout)
+
     def test_herdr_down_fails(self):
         self.ready()
         r = self.sb.run_team("check", env={"FAKE_HERDR_DOWN": "1"})

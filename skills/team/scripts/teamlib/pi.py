@@ -93,8 +93,10 @@ def loaded_commands(repo: Path, approve: bool) -> tuple[list[dict], str | None]:
     what a trusted session would load. The difference is how we detect an untrusted project."""
     env = {k: v for k, v in os.environ.items()
            if k not in ("PI_INTERCOM_SESSION_ID", "PI_SESSION_ID", "PI_SESSION_FILE") and not k.startswith("HERDR_")}
-    done = run([binary("pi"), "--mode", "rpc", "--no-session", "--offline", *(["--approve"] if approve else [])],
-               input='{"id":"team-check","type":"get_commands"}\n', cwd=repo, env=env, timeout=45)
+    # Not --offline: a real Pi start installs missing project packages (a fresh clone has no .pi/npm), and so must
+    # this probe, or it reports pi-intercom missing until something else happens to install it.
+    done = run([binary("pi"), "--mode", "rpc", "--no-session", *(["--approve"] if approve else [])],
+               input='{"id":"team-check","type":"get_commands"}\n', cwd=repo, env=env, timeout=180)
     if done.returncode != 0:
         return [], f"pi rpc exited {done.returncode}: {(done.stderr or '').strip()[:200]}"
     for line in done.stdout.splitlines():
@@ -135,6 +137,18 @@ def listed_models() -> set[str] | None:
 def broker_paths() -> tuple[Path, Path]:
     base = agent_dir() / "intercom"
     return base / "broker.pid", base / "broker.sock"
+
+
+def broker_not_started() -> bool:
+    """No socket and nothing in the way of creating one: the broker simply has not been spawned on this host yet."""
+    pid_file, sock_file = broker_paths()
+    base = sock_file.parent
+    if sock_file.exists() or sock_file.is_symlink():
+        return False
+    if base.exists():
+        return base.is_dir() and os.access(base, os.W_OK | os.X_OK)
+    parent = next((p for p in base.parents if p.exists()), None)
+    return parent is not None and parent.is_dir() and os.access(parent, os.W_OK | os.X_OK)
 
 
 def broker_status() -> tuple[bool, str]:

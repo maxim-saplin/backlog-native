@@ -37,7 +37,8 @@ def compaction_version() -> str:
         return "?"
 
 
-def run_checks(repo: Path, roster: Roster | None = None, herdr: Herdr | None = None) -> list[Item]:
+def run_checks(repo: Path, roster: Roster | None = None, herdr: Herdr | None = None, teams: list | None = None) -> list[Item]:
+    """Check the host and repo. With `teams`, check only what those teams need: `team up claude` must not fail on Pi."""
     items: list[Item] = []
     add = lambda level, label, detail="", fix="": items.append(Item(level, label, detail, fix))  # noqa: E731
 
@@ -55,7 +56,8 @@ def run_checks(repo: Path, roster: Roster | None = None, herdr: Herdr | None = N
             return items
     herdr = herdr or Herdr()
     state = State(repo)
-    harnesses = {t.harness for t in roster.teams.values()}
+    selected = list(teams) if teams else list(roster.teams.values())
+    harnesses = {t.harness for t in selected}
 
     # herdr
     version = herdr.version()
@@ -81,14 +83,14 @@ def run_checks(repo: Path, roster: Roster | None = None, herdr: Herdr | None = N
             "" if done.returncode == 0 else "Install Claude Code and make `claude` available on PATH.")
 
     groups: dict[str, list] = {}
-    for team in roster.teams.values():
+    for team in selected:
         if team.harness == "pi":
             groups.setdefault(team.agent_dir, []).append(team)
     for agent_dir, teams in groups.items():
         with pihost.using_agent_dir(repo, agent_dir):
             _check_pi(repo, teams, state, add)
 
-    skipped = [r.qualified for r in roster.roles() if r.permissions == "skip"]
+    skipped = [r.qualified for t in selected for r in t.roles if r.permissions == "skip"]
     if skipped:
         add(WARN, "permissions skipped", ", ".join(skipped) + " run with --dangerously-skip-permissions",
             "Intentional? Remove `permissions = \"skip\"` from .agents/team.toml and `team restart` the role.")
@@ -102,8 +104,15 @@ def run_checks(repo: Path, roster: Roster | None = None, herdr: Herdr | None = N
 
 def _check_pi(repo: Path, teams: list, state: State, add) -> None:
     alive, detail = pihost.broker_status()
-    add(OK if alive else FAIL, "intercom broker", detail,
-        "" if alive else "Start any Pi session with pi-intercom loaded (it spawns the broker); team never restarts a broker.")
+    if alive:
+        add(OK, "intercom broker", detail)
+    elif pihost.broker_not_started():
+        # Normal on a host where no Pi session runs yet: the first Pi role started spawns the broker.
+        add(WARN, "intercom broker", detail + " (no Pi session has started it yet)",
+            "Nothing to do before `team up`: the first Pi role started spawns it. Until then `team send` to Pi roles uses herdr.")
+    else:
+        add(FAIL, "intercom broker", detail,
+            "Start any Pi session with pi-intercom loaded (it spawns the broker); team never restarts a broker.")
 
     declared = pihost.project_declared(repo)
     configured, project_listed, error = pihost.configured_packages(repo)
