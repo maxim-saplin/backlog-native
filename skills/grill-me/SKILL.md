@@ -17,25 +17,9 @@ If a question can be answered by exploring the codebase, explore the codebase in
 
 <supporting-info>
 
-## Discussion is not execution
+## Scope
 
-This skill works directly with one user and one agent; no team or messaging setup
-is required. The request to grill and update agreed glossary/spec decisions
-explicitly authorizes those artifacts only. Ordinary brainstorming or a side
-question does not authorize file writes, `STATUS.md` updates, dispatch, code,
-commits or publication. A later bounded request performs its named action and
-stops; autonomous delivery needs its own approved assignment. Conversation
-isolation is not workspace/tool isolation. A direct request to a configured team
-member must respect their current obligations and shared writer/resource rules.
-
-Do not create a `STATUS.md` for a grilling/discussion alone. If this is part of
-an already approved long assignment, its sole publisher may keep that ignored
-temporary brief: goal, observable done condition, 3–5 outcomes/one NOW, and only
-an actionable blocker or choice; roughly 100–150 words, no history/process dump.
-Retire it on delivery, cancellation or long-term deferral. Resolved choices stay
-in the spec/owning issue, not only in the brief. Other members report rather than
-overwrite it. Trivial questions need no ticket/status row/approval round. The
-optional `orchestrate-issues` skill carries the lifecycle/template.
+Grilling writes only the glossary and spec decisions you and the user agree on. It does not start code, dispatch or publication; a later request does. Running a team or long assignment is the `team` skill's job.
 
 ## Domain awareness
 

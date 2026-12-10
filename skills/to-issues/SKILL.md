@@ -9,21 +9,9 @@ Break a plan into independently-grabbable issues using vertical slices (tracer b
 
 Issues live in **`issues/`** as markdown files. **`issues/BACKLOG.md`** is the ordered queue: dependencies, type (AFK/HITL), and status. There is no external issue tracker — `issues/` *is* the tracker, and `BACKLOG.md` is its entry point.
 
-## Permission and the local briefing
+## Permission
 
-Discussion proposes; it does not write files or dispatch work. An explicit request
-to draft/file/update issues authorizes those artifacts only, not implementation,
-publication or another repository beyond standing policy. Approved autonomous
-delivery is a separate assignment. These skills work with one agent and no team.
-
-Filing one issue or discussing a plan normally needs no `STATUS.md`. Use that
-ignored temporary brief only for an active approved long assignment spanning
-sessions or several meaningful outcomes: goal, done condition, 3–5 steps with one
-NOW, and a real blocker/choice if needed—roughly 100–150 words. The sole agent or
-nominated publisher owns it. Retire it when done/cancelled or deferred long term;
-no active assignment means no file. Durable questions/decisions stay in the issue
-or spec, not the brief. Discussion alone writes nothing; a non-publisher does not
-overwrite it. The optional `orchestrate-issues` skill carries the lifecycle/template.
+Discussion proposes; it writes nothing. A request to draft, file or update issues authorizes those artifacts only, not implementation or publication. Running a team or long assignment is the `team` skill's job.
 
 ## Artifacts
 
