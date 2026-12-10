@@ -86,6 +86,13 @@ class ExtensionTests(unittest.TestCase):
         (line,) = self.log()
         self.assertEqual((line["summary"], line["fallback"], line["policy"]), ("fallback", "other-extension", None))
 
+    def test_nothing_to_summarize_falls_back(self):
+        out = self.run_ext(response=TEXT("x"), messages=[])
+        self.assertIsNone(out["before"])
+        self.assertEqual(out["calls"], [])  # no model call is spent
+        (line,) = self.log()
+        self.assertEqual((line["summary"], line["fallback"]), ("fallback", "nothing-to-summarize"))
+
     def test_abort_cancels_without_logging_a_compaction(self):
         out = self.run_ext(response={"stopReason": "aborted", "content": []}, after=False)
         self.assertEqual(out["before"], {"cancel": True})
