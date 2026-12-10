@@ -500,25 +500,36 @@ def reconcile(repo: Path, cron: Cron | None = None) -> tuple[list[dict], int]:
 
 
 def refresh_late_proofs(repo: Path, state: State) -> None:
-    """Upgrade wakes whose last delivery was `unproven` to `delivered` when the message has since reached the target."""
-    pending = [r for r in all_records(state) if (r.get("last") or {}).get("result") == "unproven" and r["last"].get("msg")]
-    if not pending:
+    """Look again at every send still `unproven` in the ledger (plain `team send` and wake ticks alike): a busy target
+    reads its queue after the turn. Delivered ones are marked so, and wakes whose last delivery was that message
+    follow. Only the bytes written since each send are read; a miss just moves the stored offset forward."""
+    unproven = [m for m, e in state.ledger().items() if e.get("status") == "unproven"]
+    wakes = [r for r in all_records(state) if (r.get("last") or {}).get("result") == "unproven" and r["last"].get("msg")]
+    if not unproven and not wakes:
         return
     try:
         roster = load(repo)
     except TeamError:
         return
-    for rec in pending:
-        detail = recheck_late(roster, state, rec["last"]["msg"])
-        if detail:
-            rec["last"] = {**rec["last"], "result": "delivered", "code": 0, "detail": detail, "late": True}
-            save_record(state, rec)
-            state.clear_alert_keys(f"{rec['id']}:")
-            try:
-                with open(record_path(state, rec["id"]).with_suffix(".log"), "a", encoding="utf-8") as handle:
-                    handle.write(f"{_now()} {rec['id']}: late proof: {detail}\n")
-            except OSError:
-                pass
+    for msg_id in unproven:
+        recheck_late(roster, state, msg_id)
+    ledger = state.ledger()
+    for rec in wakes:
+        entry = ledger.get(rec["last"]["msg"]) or {}
+        if entry.get("status") != "delivered":
+            continue
+        fresh = load_record(state, rec["id"])  # re-read: a tick may have fired again since the list was taken
+        if not fresh or (fresh.get("last") or {}).get("msg") != rec["last"]["msg"] or fresh["last"].get("result") != "unproven":
+            continue
+        detail = entry.get("proof") or "delivered after the proof window"
+        fresh["last"] = {**fresh["last"], "result": "delivered", "code": 0, "detail": detail, "late": True}
+        save_record(state, fresh)
+        state.clear_alert_key(f"{fresh['id']}:unproven")
+        try:
+            with open(record_path(state, fresh["id"]).with_suffix(".log"), "a", encoding="utf-8") as handle:
+                handle.write(f"{_now()} {fresh['id']}: late proof: {detail}\n")
+        except OSError:
+            pass
 
 
 def render_wakes(repo: Path, cron: Cron | None = None) -> str:

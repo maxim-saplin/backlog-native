@@ -258,9 +258,25 @@ class LateDeliveryTests(WakeBase):
         self.assertEqual(rec["last"]["result"], "unproven")  # nothing in the session file inside the proof window
         return wid, rec
 
-    def agent_session(self):
-        agent = [a for a in self.sb.herdr()["agents"] if a["name"] == "pi-luna"][0]
+    def agent_session(self, name="pi-luna"):
+        agent = [a for a in self.sb.herdr()["agents"] if a["name"] == name][0]
         return Path(agent["agent_session"]["value"])
+
+    def ledger(self):
+        return json.loads((self.sb.repo / ".team" / "ledger.json").read_text())
+
+    def unproven_send(self, target, name, **env):
+        """A plain `team send` accepted by a busy target and not yet in its session file."""
+        self.sb.set_agent(name, agent_status="working")
+        self.sb.env.update(env)
+        r = self.sb.run_team("send", target, "please look")
+        self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+        (msg_id,) = [m for m, e in self.ledger().items() if e["status"] == "unproven"]
+        return msg_id
+
+    def append(self, path, entry):
+        with open(path, "a") as handle:
+            handle.write(json.dumps(entry) + "\n")
 
     def wait_status(self, wid, status):
         path = self.sb.repo / ".team" / "wakes" / f"{wid}.json"
@@ -293,6 +309,70 @@ class LateDeliveryTests(WakeBase):
         wid, rec = self.fire_busy()
         for _ in range(2):
             self.assertIn("last: unproven", self.sb.run_team("wakes").stdout)
+
+
+    def test_the_id_inside_a_tool_result_is_not_delivery(self):
+        """A lead that reads .team/wakes/<id>.json or ledger.json puts the id into its own session."""
+        wid, rec = self.fire_busy()
+        session = self.agent_session()
+        mid = rec["msg_id"]
+        self.append(session, {"type": "message", "message": {"role": "toolResult", "toolName": "read", "content": [{"type": "text", "text": f'{{"msg": "{mid}"}}'}]}})
+        self.append(session, {"type": "message", "message": {"role": "assistant", "content": [{"type": "toolCall", "name": "bash", "arguments": {"command": f"grep {mid} ledger.json"}}]}})
+        self.append(session, {"type": "custom_message", "customType": "something_else", "content": mid})
+        out = self.sb.run_team("wakes").stdout
+        self.assertIn("last: unproven", out)
+        self.assertEqual(self.ledger()[mid]["status"], "unproven")
+        self.append(session, {"type": "custom_message", "customType": "intercom_message", "content": f"[team msg {mid}] the job ended"})
+        self.assertIn("last: delivered", self.sb.run_team("wakes").stdout)
+
+    def test_the_id_in_a_claude_tool_result_is_not_delivery_but_an_enqueue_is(self):
+        mid = self.unproven_send("claude/qa", "claude-qa", FAKE_PROMPT_MODE="accept_only")
+        session = Path(self.ledger()[mid]["session_path"])
+        self.append(session, {"type": "user", "toolUseResult": {"stdout": mid}, "message": {"role": "user", "content": [{"type": "tool_result", "content": mid}]}})
+        self.append(session, {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": mid}]}})
+        self.sb.run_team("wakes")
+        self.assertEqual(self.ledger()[mid]["status"], "unproven")
+        self.append(session, {"type": "queue-operation", "operation": "enqueue", "content": f"[team msg {mid}] from x: please look"})
+        self.sb.run_team("wakes")
+        entry = self.ledger()[mid]
+        self.assertEqual(entry["status"], "delivered")
+        self.assertIn("(queued)", entry["proof"])
+
+    def test_a_plain_send_that_arrives_late_is_marked_delivered(self):
+        mid = self.unproven_send("pi/luna", "pi-luna", FAKE_INTERCOM_MODE="accept_only")
+        self.sb.run_team("wakes")
+        self.assertEqual(self.ledger()[mid]["status"], "unproven")
+        self.append(self.agent_session(), {"type": "custom_message", "customType": "intercom_message", "content": f"[team msg {mid}] please look"})
+        self.sb.run_team("wakes")
+        self.assertEqual(self.ledger()[mid]["status"], "delivered")
+        self.assertEqual(self.prompts(), [])
+
+    def test_a_miss_moves_the_stored_offset_and_keeps_an_unfinished_line(self):
+        mid = self.unproven_send("pi/luna", "pi-luna", FAKE_INTERCOM_MODE="accept_only")
+        session = self.agent_session()
+        start = self.ledger()[mid]["offset"]
+        self.append(session, {"type": "message", "message": {"role": "assistant", "content": "unrelated " * 20}})
+        done = json.dumps({"type": "custom_message", "customType": "intercom_message", "content": f"[team msg {mid}] please look"}) + "\n"
+        with open(session, "a") as handle:
+            handle.write(done[:30])  # the target is mid-write
+        self.sb.run_team("wakes")
+        entry = self.ledger()[mid]
+        self.assertGreater(entry["offset"], start)  # later checks do not start over
+        self.assertEqual(entry["status"], "unproven")
+        with open(session, "a") as handle:
+            handle.write(done[30:])
+        self.sb.run_team("wakes")
+        self.assertEqual(self.ledger()[mid]["status"], "delivered")
+
+    def test_late_proof_clears_only_the_unproven_alert(self):
+        wid, rec = self.fire_busy()
+        keys = self.sb.repo / ".team" / "alert-keys.json"
+        keys.write_text(json.dumps({f"{wid}:unproven": "not proven", f"{wid}:target-blocked": "something else still wrong"}))
+        self.append(self.agent_session(), {"type": "custom_message", "customType": "intercom_message", "content": f"[team msg {rec['msg_id']}] x"})
+        self.sb.run_team("wakes")
+        after = json.loads(keys.read_text())
+        self.assertNotIn(f"{wid}:unproven", after)
+        self.assertIn(f"{wid}:target-blocked", after)
 
 
 class ReconcileTests(WakeBase):

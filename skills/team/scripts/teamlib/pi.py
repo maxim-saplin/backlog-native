@@ -1,4 +1,4 @@
-"""Pi-specific host probes: packages, trust, loaded extensions, models and the intercom broker."""
+"""Pi-specific host probes: packages, trust, loaded extensions and the intercom broker."""
 from __future__ import annotations
 
 import hashlib

@@ -99,6 +99,10 @@ class SessionProbe:
     def state(self) -> dict:
         return {"session_path": str(self.path) if self.path else None, "offset": self.offset}
 
+    def resume_offset(self) -> int:
+        """Where to read from next time: before any unfinished last line, so a line still being written is read whole."""
+        return max(0, self.offset - len(self.carry))
+
     def poll(self, agent: dict | None = None) -> list[str]:
         current = self.harness.session_file(agent) if agent is not None else self.path
         if current and current != self.path:  # the session file changed (new session): read it from the start
@@ -125,18 +129,36 @@ class SessionProbe:
         return [h.decode("utf-8", "replace") for h in hits]
 
 
-def _classify(lines: list[str]) -> str:
-    """'delivered' when the id is in a real turn entry; 'queued' when only in a Claude queue-operation enqueue."""
-    kinds = []
-    for line in lines:
-        try:
-            entry = json.loads(line)
-        except json.JSONDecodeError:
-            kinds.append("delivered")
-            continue
-        queue = isinstance(entry, dict) and entry.get("type") == "queue-operation" and entry.get("operation") == "enqueue"
-        kinds.append("queued" if queue else "delivered")
-    return "delivered" if "delivered" in kinds else "queued"
+def _entry_kind(line: str) -> str | None:
+    """What a session-file line holding the id is: 'delivered' (a message entry the target received), 'queued' (a Claude
+    queue-operation enqueue) or None. Tool calls, tool results, assistant text and unparseable lines are not delivery:
+    a lead that reads `.team/` files puts the id into its own session without having been sent anything."""
+    try:
+        entry = json.loads(line)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(entry, dict):
+        return None
+    kind = entry.get("type")
+    if kind == "custom_message":  # Pi intercom
+        return "delivered" if entry.get("customType") == "intercom_message" else None
+    if kind == "queue-operation":  # Claude: queued behind the running turn
+        return "queued" if entry.get("operation") == "enqueue" else None
+    message = entry.get("message") if isinstance(entry.get("message"), dict) else {}
+    if kind in ("user", "message") and message.get("role", "user") == "user":  # Claude user turn; Pi typed prompt
+        content = message.get("content")
+        if entry.get("toolUseResult") is not None:
+            return None
+        if isinstance(content, list) and any(isinstance(b, dict) and b.get("type") in ("tool_result", "toolResult") for b in content):
+            return None
+        return "delivered"
+    return None
+
+
+def _classify(lines: list[str]) -> str | None:
+    """'delivered' when a real delivery entry holds the id, 'queued' when only an enqueue does, None when neither."""
+    kinds = {_entry_kind(line) for line in lines}
+    return "delivered" if "delivered" in kinds else "queued" if "queued" in kinds else None
 
 
 def effective_status(herdr: Herdr, role: Role, agent: dict | None) -> str | None:
@@ -162,9 +184,8 @@ def _prove(herdr: Herdr, role: Role, probe: SessionProbe, before: tuple, timeout
     deadline = time.monotonic() + timeout
     while True:
         agent = herdr.agent(role.agent_name)
-        hits = probe.poll(agent)
-        if hits:
-            kind = _classify(hits)
+        kind = _classify(probe.poll(agent))
+        if kind:
             return kind, "id in session file" + (" (queued behind the running turn)" if kind == "queued" else "")
         if time.monotonic() >= deadline:
             moved = agent and _advanced(before, _seqs(agent))
@@ -235,9 +256,8 @@ def _deliver(roster, state, herdr, role, sender, msg_id, text, alert_on_fail, al
             live = herdr.find_agent(role.agent_name)
             probe.mark(live)
             probe.offset = max(0, probe.offset - READ_CAP)
-        hits = probe.poll()
-        if hits:
-            kind = _classify(hits)
+        kind = _classify(probe.poll())
+        if kind:
             return _done(state, msg_id, OK, "delivered", role, prior.get("route", ""),
                          f"id found in session file on re-check ({kind})")
         if prior["status"] in ("accepted", "unproven"):
@@ -284,7 +304,7 @@ def _deliver(roster, state, herdr, role, sender, msg_id, text, alert_on_fail, al
         # Pi: fall back only when the target is idle and the id is still absent. A busy target may simply not have
         # reached the message yet; a second copy would be a double send.
         now = herdr.agent(role.agent_name) or {}
-        if probe.poll(now):
+        if _classify(probe.poll(now)):
             return _done(state, msg_id, OK, "delivered", role, route, "id in session file")
         if now.get("agent_status") not in IDLE:
             return _done(state, msg_id, SENT_UNPROVEN, "unproven", role, route,
@@ -339,10 +359,12 @@ def recheck_late(roster: Roster, state: State, msg_id: str) -> str | None:
         return None
     probe = SessionProbe(harness_for(role), msg_id)
     probe.mark(None, prior["session_path"], prior.get("offset", 0))
-    hits = probe.poll()
-    if not hits:
+    kind = _classify(probe.poll())
+    if not kind:  # keep the offset moving so a long-unproven message is never re-read from the start
+        if probe.resume_offset() != prior.get("offset", 0):
+            state.ledger_put(msg_id, {"offset": probe.resume_offset()})
         return None
-    detail = f"id found in session file on re-check, after the proof window ({_classify(hits)})"
+    detail = f"id found in session file on re-check, after the proof window ({kind})"
     _done(state, msg_id, OK, "delivered", role, prior.get("route", ""), detail)
     return detail
 

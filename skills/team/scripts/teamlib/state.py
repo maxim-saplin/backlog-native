@@ -101,6 +101,12 @@ class State:
         if kept != keys:
             write_json(self.dir / "alert-keys.json", kept)
 
+    def clear_alert_key(self, key: str) -> None:
+        keys = self._alert_keys()
+        if key in keys:
+            del keys[key]
+            write_json(self.dir / "alert-keys.json", keys)
+
     def alert(self, kind: str, message: str, key: str | None = None) -> dict | None:
         """Tell the human without depending on herdr or the broker: OS notification plus the alert log.
 
