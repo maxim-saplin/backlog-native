@@ -66,7 +66,9 @@ class ClaudeHarness(Harness):
     herdr_kind = "claude"
 
     def start_args(self, role, session, repo, fresh_id):
-        args = ["--name", role.qualified, "--dangerously-skip-permissions"]
+        args = ["--name", role.qualified]
+        if role.permissions == "skip":
+            args.append("--dangerously-skip-permissions")
         if role.model:
             args += ["--model", role.model]
         if role.effort:

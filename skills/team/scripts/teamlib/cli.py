@@ -26,6 +26,7 @@ def build_parser() -> argparse.ArgumentParser:
     i.add_argument("--role", action="append", default=[], metavar="NAME[,model=..][,effort=..][,prompt=..]")
     i.add_argument("--force", action="store_true", help="overwrite an existing roster")
     i.add_argument("--update-extension", action="store_true")
+    i.add_argument("--skip-permissions", action="store_true", help="set permissions = \"skip\" on every Claude role (unattended; see references/claude-code.md)")
     i.add_argument("--no-install", action="store_true", help="skip `pi install -l` (offline)")
 
     sub.add_parser("check", help="verify the host and repo; prints fixes, installs nothing")
@@ -82,7 +83,7 @@ def dispatch(args) -> int:
             # keep argv order so each --role attaches to the --team before it
             order = [(i, v) for i, v in _positions(sys.argv[1:], "--team")][: len(args.team)]
             roles = [(i, v) for i, v in _positions(sys.argv[1:], "--role")][: len(args.role)]
-            teams = initmod.parse_team_specs(order, roles, repo)
+            teams = initmod.parse_team_specs(order, roles, repo, args.skip_permissions)
         for line in initmod.init(repo, teams, force=args.force, update_extension=args.update_extension, skip_install=args.no_install):
             print(line)
         roster = load(repo)

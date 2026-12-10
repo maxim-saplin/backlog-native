@@ -24,6 +24,7 @@ class Role:
     model: str = ""
     effort: str = ""
     prompt: str = ""
+    permissions: str = ""  # "skip" => Claude --dangerously-skip-permissions; empty = harness default
 
     @property
     def qualified(self) -> str:
@@ -67,6 +68,13 @@ class Roster:
         if team not in self.teams:
             raise TeamError(f"Unknown team {team!r}. Teams: {', '.join(self.teams) or 'none'}.", USAGE)
         return [self.teams[team]]
+
+
+def _permissions(team: str, role: str, spec: dict) -> str:
+    value = str(spec.get("permissions", ""))
+    if value not in ("", "skip"):
+        raise TeamError(f"Role {team}/{role}: permissions must be \"skip\" or omitted, got {value!r}.", USAGE)
+    return value
 
 
 def find_repo(start: Path | None = None, *, must_have_roster: bool = True) -> Path:
@@ -115,7 +123,8 @@ def load(repo: Path) -> Roster:
             if not isinstance(spec, dict):
                 raise TeamError(f"Role {name}/{role_name} must be a table.", USAGE)
             team.roles.append(Role(name, role_name, harness, workspace, str(spec.get("model", "")),
-                                   str(spec.get("effort", "")), str(spec.get("prompt", ""))))
+                                   str(spec.get("effort", "")), str(spec.get("prompt", "")),
+                                   _permissions(name, role_name, spec)))
         teams[name] = team
     workspaces = [t.workspace for t in teams.values()]
     if len(set(workspaces)) != len(workspaces):
@@ -132,7 +141,7 @@ def dump(teams: dict[str, dict]) -> str:
         lines += [f"[teams.{name}]", f"harness = {q(team['harness'])}", f"workspace = {q(team['workspace'])}", ""]
         for role, spec in team["roles"].items():
             lines.append(f"[teams.{name}.roles.{q(role)}]")
-            for key in ("model", "effort", "prompt"):
+            for key in ("model", "effort", "prompt", "permissions"):
                 if spec.get(key):
                     lines.append(f"{key} = {q(spec[key])}")
             lines.append("")

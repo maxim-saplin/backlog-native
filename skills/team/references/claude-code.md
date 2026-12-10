@@ -1,6 +1,6 @@
 # Claude Code teams
 
-Claude roles start as `claude --name <team>/<role> --dangerously-skip-permissions [--model …] [--effort …] [--append-system-prompt-file <prompt>] --session-id <uuid>`, and later as `--resume <uuid>` when the transcript exists under `~/.claude/projects/*/<uuid>.jsonl`. The role runs in a herdr pane with the herdr Claude integration installed (`herdr integration install claude`; `team check` reports it). `--dangerously-skip-permissions` is the unattended-team setting that predates this skill; remove it from `scripts/teamlib/harness.py` if your repository does not want it.
+Claude roles start as `claude --name <team>/<role> [--dangerously-skip-permissions] [--model …] [--effort …] [--append-system-prompt-file <prompt>] --session-id <uuid>`, and later as `--resume <uuid>` when the transcript exists under `~/.claude/projects/*/<uuid>.jsonl`. The role runs in a herdr pane with the herdr Claude integration installed (`herdr integration install claude`; `team check` reports it). Roles start with Claude's normal permission prompts. A role with `permissions = "skip"` in the roster (or `team init --skip-permissions`) gets `--dangerously-skip-permissions`: it runs any tool without asking, so use it only in a repository and host you trust with unattended agents.
 
 ## Messaging
 

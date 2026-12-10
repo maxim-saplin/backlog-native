@@ -15,7 +15,7 @@ from .state import State
 from .util import TeamError, USAGE, atomic_write, binary, read_json, run, write_json
 
 
-def parse_team_specs(specs: list[str], role_specs: list[tuple[int, str]], repo: Path) -> dict:
+def parse_team_specs(specs: list[str], role_specs: list[tuple[int, str]], repo: Path, skip_permissions: bool = False) -> dict:
     """`--team name:harness[:workspace]` then `--role name[,model=..][,effort=..][,prompt=..]` for the preceding team."""
     teams: dict[str, dict] = {}
     names = []
@@ -34,9 +34,11 @@ def parse_team_specs(specs: list[str], role_specs: list[tuple[int, str]], repo: 
         role = {}
         for pair in pairs:
             key, _, value = pair.partition("=")
-            if key not in ("model", "effort", "prompt"):
-                raise TeamError(f"--role option {key!r} must be model, effort or prompt.", USAGE)
+            if key not in ("model", "effort", "prompt", "permissions"):
+                raise TeamError(f"--role option {key!r} must be model, effort, prompt or permissions.", USAGE)
             role[key] = value
+        if skip_permissions and teams[owner[-1]]["harness"] == "claude":
+            role.setdefault("permissions", "skip")
         teams[owner[-1]]["roles"][head] = role
     return teams
 

@@ -72,6 +72,23 @@ class InitTests(unittest.TestCase):
         self.assertFalse((self.sb.repo / ".pi").exists())
         self.assertFalse((self.sb.state / "pi-installs.log").exists())
 
+    def test_claude_permissions_are_opt_in(self):
+        r = self.sb.run_team("init", "--team", "claude:claude", "--role", "dev", "--role", "qa,permissions=skip", "--no-install")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.sb.run_team("up", "claude", "--no-check").returncode, 0)
+        args = {a["name"]: a["args"] for a in self.sb.herdr()["agents"]}
+        self.assertNotIn("--dangerously-skip-permissions", args["claude-dev"])
+        self.assertIn("--dangerously-skip-permissions", args["claude-qa"])
+
+    def test_init_skip_permissions_flag_and_bad_value(self):
+        sb2 = Sandbox()
+        self.addCleanup(sb2.cleanup)
+        r = sb2.run_team("init", "--skip-permissions", "--team", "claude:claude", "--role", "dev", "--no-install")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('permissions = "skip"', (sb2.repo / ".agents" / "team.toml").read_text())
+        sb2.write_roster('[teams.c]\nharness="claude"\nworkspace="w"\n[teams.c.roles.x]\npermissions="yes"\n')
+        self.assertNotEqual(sb2.run_team("check").returncode, 0)
+
     def test_install_failure_is_reported(self):
         r = self.sb.run_team(*ARGS, env={"FAKE_PI_INSTALL_FAIL": "1"})
         self.assertNotEqual(r.returncode, 0)

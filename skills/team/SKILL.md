@@ -47,7 +47,7 @@ Give long jobs to a watcher on a cheap model. It starts the job, records its pid
 
 - Say what you need and what done looks like; reference files rather than pasting them.
 - Cross-team messages come from Claude, Pi or the human, with the sender's qualified name or `human`. Reply with `team send`, not in your own pane.
-- Never send the same message twice to be safe. `team send` proves delivery by the message id in the target's session file; trust its exit code.
+- Never send a message twice to be safe; trust the exit code. A repeated message id is the same message: act once.
 - A blocked role needs a human; alerts wait for `team ack`.
 - After a restart or compaction, re-read the roster and `team wakes`; re-arm only what is missing and still needed.
 - Report harness problems (a role that never wakes, a wake that silently stopped, a broker or herdr fault) to the lead or human with the `team check` output. Do not work around them silently.
