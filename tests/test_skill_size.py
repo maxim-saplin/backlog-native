@@ -4,14 +4,14 @@ from pathlib import Path
 
 SKILLS = Path(__file__).resolve().parent.parent / "skills"
 
-# Word ceilings. orchestrate-issues was 2,595 words and team is capped by its own ticket.
-# The others may not grow past their size before the trim; lower a ceiling when a skill shrinks for good.
+# Word ceilings: no skill may grow past its size after the trim (orchestrate-issues was 2,595 words;
+# team is capped by its own ticket). Lower a ceiling when a skill shrinks for good.
 CEILINGS = {
     "orchestrate-issues": 1300,
     "team": 800,
-    "grill-me": 1112,
-    "to-issues": 2017,
-    "tdd": 1390,
+    "grill-me": 968,
+    "to-issues": 1905,
+    "tdd": 1291,
 }
 
 
