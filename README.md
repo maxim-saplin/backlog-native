@@ -55,6 +55,10 @@ Three rules follow from that:
 - **Material ambiguity is resolved before acting.** Unattended workers escalate product conflicts and hard-to-reverse choices to the parent. Routine reversible decisions stay within the approved contract; meaningful drift is reported and recorded.
 - **Humans gate design and acceptance, not implementation.** Issues are typed `AFK` or `HITL` so agents know which they may finish alone.
 
+## What belongs in a skill
+
+A lesson enters a skill when a second repository or task needs it, and only when prose is the right lever. A rule that a script, a check or a test can enforce goes there instead, and a single project's incident stays in that project. Each `SKILL.md` has a word ceiling, enforced by `tests/test_skill_size.py`; [the trim disposition table](docs/SKILL-TRIM-DISPOSITION.md) records where each removed rule went.
+
 ## Notes
 
 **Dependencies.** `grill-me`, `to-issues`, and `tdd` each stand alone. The orchestrator needs a queue from `to-issues` and dispatches workers that use `tdd`. Without `tdd` it falls back to an inline test-first rule, but they belong together.

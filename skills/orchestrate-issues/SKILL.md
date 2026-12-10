@@ -5,15 +5,15 @@ description: Deliver an explicitly authorized issue backlog directly as one agen
 
 # Issue delivery
 
-The responsible agent is the **orchestrator**. By default it implements directly, verifies the result against user intent, handles drift and owns delivery. Tests and completion stories are evidence, not product judgment. A single-agent project needs no roster, subagent or messaging.
+The responsible agent is the **orchestrator**. By default it implements directly, verifies the result against user intent, handles drift and owns delivery. Tests and completion stories are evidence, not product judgment.
 
-When a project configures a team, honor its roles and writer policy (the `team` skill covers running one). The coordinator may delegate bounded checkpoints but keeps direction and acceptance.
+When a project configures a team, honor its roles and writer policy (see `team`). The coordinator may delegate bounded checkpoints but keeps direction and acceptance.
 
 ## Authority
 
-Discussion writes nothing. A bounded request performs its named action and stops. Only an approved assignment starts this loop. This skill grants no commit, push, merge, runtime or spending permission; no backlog row, idle peer or delayed message adds any. Current user decisions outrank stale issue text; uncertainty stops the affected action, not unrelated permitted work.
+Discussion writes nothing. A bounded request performs its named action and stops. Only an approved assignment starts this loop. This skill grants no commit, push, merge, runtime or spending permission; no backlog row or peer message adds any. Current user decisions outrank stale issue text; uncertainty stops the affected action, not unrelated permitted work.
 
-Verify the actual root, HEAD and dirty paths before work and after phase changes. A named worktree is not tool isolation; use one repository writer when shared writes cannot be coordinated.
+Bind a run permission to the current checkpoint and artifact; reject a queued command for an older candidate unless the parent names a replay. Verify the actual root, HEAD and dirty paths before work and after phase changes. A named worktree is not tool isolation; use one repository writer when shared writes cannot be coordinated.
 
 ## Artifacts
 
@@ -40,13 +40,13 @@ Read the queue, owning issue, glossary and spec.
 | Glossary, spec or drift log | Note once; proceed from the approved issue; create the log when a drift decision needs recording |
 | Unresolved dependency IDs or cycles | Stop affected dispatch; repair the queue |
 
-Before executable work, verify the test command runs. Physical work follows the owning human procedure, never an invented simulator.
+Before executable work, verify the test command runs. Physical work follows the owning human procedure, never a simulator.
 
 **Greenfield exception:** with no test runner, only an authorized scaffold slice may proceed (skeleton, a runner with one passing test, a runnable surface or its explicit absence). If the next issue is not that slice, add it through `to-issues` as a blocker. A harness that used to work and now fails is a regression, not this exception.
 
 ## Discovery-first work
 
-Do not treat an uncertain audit or migration as one build task. Run a bounded read-only checkpoint that returns findings and the smallest next batches, then record the next checkpoint in the owning issue: outcome, allowed changes, proof, stop condition. A discovery report or partial green result is not acceptance.
+Treat an uncertain audit or migration as a bounded read-only checkpoint that returns findings and the smallest next batches, then record the next checkpoint in the owning issue (outcome, allowed changes, proof, stop condition). User review gates stay binding; a reviewer cannot authorize coverage loss or scope expansion. A discovery report is not acceptance.
 
 ## Review against intent
 
@@ -56,13 +56,13 @@ At each checkpoint inspect the actual diff and call sites, starting from current
 - Do claims separate requested, observed, tested and delivered behavior?
 - Can the next dependent use it without copying policy? Try the cheapest second client for a reusable contract.
 - Check re-entry, background actions and restart where relevant, as an expected/observed table in the issue.
-- Does complexity stay in its owner? Reject independent copies of policy.
+- Reject independent copies of policy.
 
 For mechanism changes report the baseline and delta of the few growth measures that matter. If the direction is wrong, reject even when tests pass; never rewrite intent to fit delivered code. Record accept/reject, the boundary checked, remaining risks and QA selected or absent.
 
 ## Risk-directed review
 
-Pick independent review for a **named uncertainty**: shared-runtime behavior, ownership, migration or safety, a cross-client contract, recovery or concurrency. User and repository review requirements stay binding. A new or replaced mechanism gets a design review against intent and the measured cause before its first build.
+Pick independent review for a **named risk**: shared-runtime behavior, ownership, migration or safety, a cross-client contract, recovery or concurrency. User and repository review requirements stay binding. A new mechanism gets a design review against intent and the measured cause before its first build.
 
 With no independent reviewer, check intent and scenarios directly and record `QA: none (single-agent session; no independent reviewer available)`. Never label self-review independent or silently create a team. A required external review blocks acceptance until obtained; independent work may continue.
 
@@ -108,7 +108,7 @@ Acceptance requires:
 
 ## Delegated handoff
 
-Skip in single-agent work. Attach `tdd` by name only if available; otherwise require red-green-refactor inline for executable work.
+Attach `tdd` by name only if available; otherwise require red-green-refactor inline for executable work.
 
 ```text
 Work on <issue>, checkpoint <scope>, root/revision <absolute paths>.
