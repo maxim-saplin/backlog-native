@@ -14,6 +14,11 @@ CEILINGS = {
     "tdd": 1291,
 }
 
+# References do not regrow either: content moved out of a skill must not become unbounded.
+REFERENCE_CEILINGS = {
+    "orchestrate-issues/references/operator-briefing.md": 1202,
+}
+
 
 class SkillSizeTests(unittest.TestCase):
     def test_every_skill_has_a_ceiling(self):
@@ -25,6 +30,12 @@ class SkillSizeTests(unittest.TestCase):
             with self.subTest(skill=name):
                 words = len((SKILLS / name / "SKILL.md").read_text().split())
                 self.assertLessEqual(words, cap, f"{name}: {words} words > {cap}; promote a rule with a check instead")
+
+    def test_reference_under_ceiling(self):
+        for rel, cap in REFERENCE_CEILINGS.items():
+            with self.subTest(reference=rel):
+                words = len((SKILLS / rel).read_text().split())
+                self.assertLessEqual(words, cap, f"{rel}: {words} words > {cap}")
 
     def test_front_matter(self):
         for name in CEILINGS:
