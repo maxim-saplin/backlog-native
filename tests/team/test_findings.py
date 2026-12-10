@@ -199,10 +199,10 @@ class Intercom(Base):  # 5
 
     def test_cli_registers_under_fixed_name_even_when_sender_has_a_live_name(self):
         self.sb.set_intercom_sessions([{"name": "pi/r&d", "id": "1", "cwd": str(self.sb.repo)}])
-        r = self.send("pi/r&d", "to myself-ish", sender="pi/r&d")
+        r = self.send("pi/r&d", "to myself-ish", sender="claude/qa")
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertEqual(set((self.sb.state / "intercom-names.log").read_text().split()), {"team-cli"})
-        self.assertIn("from pi/r&d:", self.intercom()[0]["text"])
+        self.assertIn("from claude/qa:", self.intercom()[0]["text"])
 
     def test_from_is_not_a_public_flag(self):
         r = self.sb.run_team("send", "pi/luna", "x", "--from", "pi/r&d")

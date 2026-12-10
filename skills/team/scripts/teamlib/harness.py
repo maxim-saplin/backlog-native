@@ -23,6 +23,42 @@ def open_prompt(screen: str) -> bool:
     return bool(OPEN_PROMPT.search("\n".join(lines[-FOOTER_LINES:])))
 
 
+RULE_CHARS = set("─╌━-═ ")
+CLAUDE_PLACEHOLDER = re.compile(r'^Try "')
+
+
+def _is_rule(line: str) -> bool:
+    s = line.strip()
+    return len(s) >= 3 and set(s) <= RULE_CHARS
+
+
+def _blank(line: str) -> bool:
+    return not line.replace("\u00a0", " ").strip()
+
+
+def has_draft(screen: str, harness: str) -> bool:
+    """True when the input box at the bottom of the pane holds text someone is typing. herdr's prompt types into
+    that box and presses Enter, so typing over a draft would merge it with ours and send both."""
+    lines = screen.splitlines()
+    if harness == "claude":
+        idx = max((i for i, l in enumerate(lines) if l.lstrip().startswith("❯")), default=None)
+        if idx is None:
+            return False
+        first = lines[idx].lstrip()[1:].replace("\u00a0", " ").strip()
+        if first and not CLAUDE_PLACEHOLDER.match(first):
+            return True
+        for line in lines[idx + 1:]:  # continuation lines of a multi-line draft, up to the box's bottom rule
+            if _is_rule(line):
+                break
+            if not _blank(line):
+                return True
+        return False
+    rules = [i for i, l in enumerate(lines) if _is_rule(l)]  # Pi: the editor sits between the last two rules
+    if len(rules) < 2:
+        return False
+    return any(not _blank(l) for l in lines[rules[-2] + 1:rules[-1]])
+
+
 PI_SESSION_FILE = re.compile(r"\d{4}-\d{2}-\d{2}T[\d-]+Z_([A-Za-z0-9][A-Za-z0-9._-]*)\.jsonl")
 
 

@@ -10,11 +10,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import pi as pihost
-from .harness import harness_for, open_prompt
+from .harness import harness_for, has_draft, open_prompt
 from .herdr import Herdr
 from .roster import Role, Roster
 from .state import State
-from .util import BLOCKED, FAIL, NO_TARGET, OK, SENT_UNPROVEN, USAGE, TeamError, binary, run
+from .util import BLOCKED, DEFERRED, FAIL, NO_TARGET, OK, SENT_UNPROVEN, USAGE, TeamError, binary, run
 
 PRIMARY_ATTEMPTS = 3
 CLI_NAME = "team-cli"  # fixed intercom identity: the sender is in the text, and a live session's name would clash
@@ -180,6 +180,16 @@ def _intercom_send(repo: Path, role: Role, wire: str) -> tuple[bool, str]:
     return done.returncode == 0, (done.stderr or done.stdout).strip()[:300]
 
 
+def drafting(herdr: Herdr, role: Role) -> bool:
+    return has_draft(herdr.screen(role.agent_name), role.harness)
+
+
+def native_hint(role: Role) -> str:
+    if role.harness == "claude":
+        return f"use SendMessage to {role.qualified!r} (Claude's own messaging)"
+    return f"use the intercom tool to {role.qualified!r} (Pi's own messaging)"
+
+
 def _prompt(herdr: Herdr, agent_name: str, wire: str) -> tuple[bool, str]:
     try:
         herdr.prompt(agent_name, wire)
@@ -193,6 +203,11 @@ def deliver(roster: Roster, state: State, herdr: Herdr, target: str, text: str, 
             alert_key: str | None = None) -> Result:
     role = resolve(roster, target)
     sender = sender_name(roster, herdr, sender)
+    same_team = [r for r in roster.roles() if r.qualified == sender and r.team == role.team]
+    if same_team:
+        # Inside a team the harness's own async messaging is the route; `team send` is for other teams and wakes.
+        raise TeamError(f"{sender} and {role.qualified} are on the same team: {native_hint(role)}. "
+                        "`team send` is for messages between teams and for wakes.", USAGE)
     msg_id = msg_id or uuid.uuid4().hex[:12]
     with state.lock(f"msg-{msg_id}") as held:
         if not held:
@@ -239,6 +254,9 @@ def _deliver(roster, state, herdr, role, sender, msg_id, text, alert_on_fail, al
         _alert(state, alert_on_fail, "blocked",
                f"{role.qualified} is blocked on a prompt; message {msg_id} from {sender} was not sent.", alert_key)
         return Result(BLOCKED, "blocked", msg_id, detail="target is blocked; human alerted")
+    if role.harness == "claude" and drafting(herdr, role):
+        state.ledger_put(msg_id, {"status": "deferred", "target": role.qualified, "from": sender, "at": time.time()})
+        return Result(DEFERRED, "deferred", msg_id, detail=f"someone is typing in {role.qualified}'s input box; not sent")
     before = _seqs(agent)
     probe = SessionProbe(harness, msg_id)
     probe.mark(agent)
@@ -271,6 +289,9 @@ def _deliver(roster, state, herdr, role, sender, msg_id, text, alert_on_fail, al
         if now.get("agent_status") not in IDLE:
             return _done(state, msg_id, SENT_UNPROVEN, "unproven", role, route,
                          f"accepted, pending: target is {now.get('agent_status', 'unknown')} and has not reached it ({how})")
+        if drafting(herdr, role):
+            return _done(state, msg_id, SENT_UNPROVEN, "unproven", role, route,
+                         f"accepted, pending; herdr fallback skipped: someone is typing in {role.qualified}'s input box")
         ok, err = _prompt(herdr, role.agent_name, wire)
         if not ok:
             return _done(state, msg_id, SENT_UNPROVEN, "unproven", role, route, f"intercom accepted; fallback failed: {err}")
@@ -282,6 +303,10 @@ def _deliver(roster, state, herdr, role, sender, msg_id, text, alert_on_fail, al
         return _done(state, msg_id, SENT_UNPROVEN, "unproven", role, "intercom+herdr-prompt", how2)
 
     if role.harness == "pi":  # nothing was accepted, so the fallback cannot double-send
+        if drafting(herdr, role):
+            state.ledger_put(msg_id, {"status": "deferred"})
+            return Result(DEFERRED, "deferred", msg_id, detail=f"intercom failed ({last_error[:120]}) and someone is "
+                          f"typing in {role.qualified}'s input box; not sent")
         ok, err = _prompt(herdr, role.agent_name, wire)
         if ok:
             kind, how = _prove(herdr, role, probe, before, timeout)

@@ -12,7 +12,7 @@ from typing import Any
 # Exit codes shared by every command.
 OK, FAIL, USAGE = 0, 1, 2
 # `team send` additionally distinguishes outcomes (see send.py).
-SENT_UNPROVEN, BLOCKED, NO_TARGET = 3, 4, 5
+SENT_UNPROVEN, BLOCKED, NO_TARGET, DEFERRED = 3, 4, 5, 6
 
 SKILL_DIR = Path(__file__).resolve().parents[2]
 

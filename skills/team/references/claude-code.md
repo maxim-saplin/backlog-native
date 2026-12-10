@@ -4,7 +4,7 @@ Claude roles start as `claude --name <team>/<role> [--dangerously-skip-permissio
 
 ## Messaging
 
-Claude has no intercom. `team send` to a Claude role is `herdr agent prompt` once. If the role is mid-turn the prompt queues behind it. Delivery proof is the message id in the transcript. A send accepted by herdr without proof exits 3 and is not resent.
+Inside a Claude team, roles message each other with Claude Code's own `SendMessage`; `team send` refuses same-team targets. From another team or a wake, `team send` to a Claude role is `herdr agent prompt` once, which types into the pane, so it first reads the input box and defers (exit 6) while it holds a draft; wakes retry on the next tick and alert once if a draft lasts. If the role is mid-turn the prompt queues behind it. Delivery proof is the message id in the transcript. A send accepted by herdr without proof exits 3 and is not resent.
 
 ## Built-in waits and scheduling versus the primitives
 

@@ -21,8 +21,12 @@ from .harness import harness_for, last_entry_time
 from .herdr import Herdr
 from .roster import Roster, load
 from .send import Result, deliver, effective_status, resolve
+
+DEFER_ALERT_TICKS = 3  # every-wake: alert once when a draft has blocked this many ticks
+DEFER_ALERT_SECONDS = int(os.environ.get("TEAM_DEFER_ALERT_SECONDS", "1800"))  # when-wake: same, by time
+DEFER_POLL = float(os.environ.get("TEAM_DEFER_POLL", "15"))
 from .state import State
-from .util import SKILL_DIR, TeamError, USAGE, atomic_write, binary, read_json, run, write_json
+from .util import DEFERRED, SKILL_DIR, TeamError, USAGE, atomic_write, binary, read_json, run, write_json
 
 TAG = "team-wake"
 WHILE_TIMEOUT = 30.0
@@ -367,6 +371,14 @@ def _tick(repo: Path, state: State, wake_id: str, herdr: Herdr, cron: Cron) -> i
         clock = clock_line(now - last if last else None, now - rec["last_tick"] if rec.get("last_tick") else None)
         result = deliver(roster, state, herdr, role.qualified, f"{clock} {rec['text']}", sender=f"every/{wake_id}",
                          alert_key=wake_id)
+        if result.code == DEFERRED:
+            rec["deferred"] = rec.get("deferred", 0) + 1
+            if rec["deferred"] >= DEFER_ALERT_TICKS:
+                state.alert("deferred", f"wake {wake_id}: text has sat in {role.qualified}'s input box for several ticks, "
+                            "so the wake is not typed in. Send or clear the draft.",
+                            key=f"{wake_id}:deferred")
+        else:
+            rec.pop("deferred", None)
         if result.code in (0, 3):
             # a rerouted success keeps its alert key (the primary route is still down); a primary delivery clears it
             state.clear_alert_keys(f"{wake_id}:", keep_suffix=":rerouted" if result.rerouted else None)
@@ -374,7 +386,7 @@ def _tick(repo: Path, state: State, wake_id: str, herdr: Herdr, cron: Cron) -> i
                                                "detail": result.detail, "msg": result.msg_id}
         save_record(state, rec)
         print(f"{_now()} tick {wake_id}: {result.status} via {result.route or '-'} ({result.detail})")
-        return 0 if result.code in (0, 3) else result.code
+        return 0 if result.code in (0, 3, DEFERRED) else result.code
 
 
 def wait_loop(repo: Path, wake_id: str, herdr: Herdr | None = None) -> int:
@@ -408,13 +420,24 @@ def wait_loop(repo: Path, wake_id: str, herdr: Herdr | None = None) -> int:
     rec["msg_id"] = msg_id
     save_record(state, rec)
     result = None
-    for attempt in range(1, attempts + 1):
+    attempt, deferred_since = 0, None
+    while attempt < attempts:
         try:
             roster = load(repo)
             result = deliver(roster, state, herdr, rec["agent"], f"{detail}. {rec['text']}", sender=f"when/{wake_id}",
                              msg_id=msg_id, alert_key=wake_id)
         except TeamError as exc:
             result = Result(1, "failed", msg_id, detail=str(exc))
+        if result.code == DEFERRED:  # someone is typing: wait without spending an attempt; alert once if it lasts
+            deferred_since = deferred_since or time.time()
+            if time.time() - deferred_since > DEFER_ALERT_SECONDS:
+                state.alert("deferred", f"when-wake {wake_id}: text has sat in {rec['agent']}'s input box for "
+                            f"{DEFER_ALERT_SECONDS // 60} minutes, so the wake is not typed in. Send or clear the draft.",
+                            key=f"{wake_id}:deferred")
+            time.sleep(DEFER_POLL)
+            continue
+        deferred_since = None
+        attempt += 1
         rec = load_record(state, wake_id) or rec
         rec["last"] = {"at": time.time(), "result": result.status, "code": result.code, "route": result.route,
                        "detail": result.detail, "msg": msg_id, "attempt": attempt}
