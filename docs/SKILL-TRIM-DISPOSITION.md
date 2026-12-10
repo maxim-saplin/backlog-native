@@ -6,7 +6,7 @@ Every rule removed from `grill-me`, `to-issues`, `tdd` and `orchestrate-issues` 
 - **Merged**: kept in the same skill in shorter wording.
 - **Dropped**: current models do it unprompted, or it was a one-incident rule.
 
-No hard safety boundary is dropped. Rules that bound permission, spending, runtime access, review gates and shared writers are kept (see the last section).
+No hard safety boundary is dropped. Rules that bound permission, spending, runtime access, review gates, shared writers and live resources are kept (see the last section).
 
 ## orchestrate-issues
 
@@ -26,7 +26,8 @@ No hard safety boundary is dropped. Rules that bound permission, spending, runti
 | Discover an existing intent document before the greenfield name; do not turn `AGENTS.md` into a spec | Moved: `grill-me` "File structure" |
 | Bootstrap rows for glossary, spec, drift log and briefing | Merged: one row; the briefing row moved to `operator-briefing.md` |
 | Recheck before later executable work after the scaffold slice; do not invent an ID | Dropped: current models do it |
-| After rejection do not repeat a broad run for a rejected formatter; distinguish reporting errors from execution | Merged: delivery-loop step 7 |
+| After rejection do not repeat a broad run for a rejected formatter | Merged: delivery-loop step 7 ("recheck the failed boundary and relevant regressions, not a broad sweep") |
+| Preserve results; distinguish reporting errors from execution | Dropped: current models do it |
 | Discovery-first steps 1–5 (read-only checkpoint, review gates, record in the owning issue, split scope, issue stays open) | Merged: "Discovery-first work"; review gates and "reviewer cannot authorize coverage loss" kept |
 | Separate independent scope into issues, not a ticket per edit | Dropped: `to-issues` slicing rules cover it |
 | Form your own judgment before selecting QA | Dropped: current models do it |
@@ -34,16 +35,22 @@ No hard safety boundary is dropped. Rules that bound permission, spending, runti
 | Reject copies of policy; parity tests do not justify duplicates; generated bindings are not copies | Merged: "Reject independent copies of policy" |
 | Project remaining scope and startup cost before scaling an expensive mechanism; reasoned checkpoint budget; proportional disconfirming checks; reuse unchanged evidence | Dropped: single-incident rule |
 | Reviewer does not set priorities; a failed review does not authorize all repairs; recheck approved fixes only | Merged: triage paragraph and delivery-loop step 7 |
-| Move accepted rows to the archive, never batch them in the live queue | Merged: step 6; `to-issues` "Queue hygiene" |
+| Move accepted rows to the archive, never batch them in the live queue | Merged: step 6 moves the row; the never-batch rule lives in `to-issues` "Queue hygiene" |
 | `STATUS.md` kept until the whole assignment is acknowledged; a cancelled or deferred brief shows actual state | Moved: `operator-briefing.md` |
 | Follow the repository's branch policy | Dropped: repository policy wins by default |
 | Verify integrated operations, recovery and local entry points after scope completes | Merged: remote commit is not local handoff |
-| Commit rules: honor one-writer and live-resource boundaries; shrink a batch with no coherent checkpoint | Merged: "Verified commits and acceptance"; writer rule in "Authority" |
-| Acceptance: `tdd` audit details; read test bodies; count is not value | Moved: `tdd` "Per-slice check" |
+| Commit rules: honor one-writer and live-resource boundaries; never commit broken syntax or an incomplete cross-file contract; shrink the batch | Merged: "Authority" ("Protect shared writers and live runtime resources") and "Verified commits and acceptance" (broken syntax, incomplete contract, shrink the batch) |
+| Sequence dependent work and protect shared writers or runtime resources | Merged: "Authority" |
+| A new phase supersedes old task-specific permission; do not invent approval; no backlog row, idle peer, tool or delayed message grants permission | Merged: "Authority" (the "idle peer" example is dropped) |
+| Unresolved safety faults, required behavior or proof block acceptance | Merged: reviewer triage paragraph |
+| Acceptance: `tdd` audit details | Moved: `tdd` "Per-slice check" |
+| Read test bodies and fixtures; test count or green status is not value | Dropped: current models do it |
 | If no runnable surface exists, say so once | Dropped: current models do it |
 | A fresh context is not independent judgment | Dropped: current models do it |
 | Do not ask the user from delegated work | Merged: handoff template |
-| Non-goals: no new CLI, tracker, scheduler or approval agent; `STATUS.md` is not a ledger; no active goal means no file | Dropped: the skill never suggests them. The brief rules are in `operator-briefing.md` |
+| Non-goals: no new CLI, tracker, scheduler or approval agent | Dropped: the skill never suggests them |
+| `STATUS.md` is not a dashboard or ledger; no active goal means no file; create a brief only if the assignment warrants it (delivery step 1) | Moved: `operator-briefing.md`; the Artifacts row still points to it |
+| Do not author a new glossary or spec as incidental delivery work; do not preempt unrelated work or turn discussion into implementation | Merged: bootstrap row ("proceed from the approved issue"), `to-issues` ("do not author them here") and "Authority" |
 
 ## grill-me, to-issues, tdd
 
@@ -58,4 +65,4 @@ No hard safety boundary is dropped. Rules that bound permission, spending, runti
 
 ## Boundaries kept
 
-Grilling writes only agreed glossary and spec decisions. Filing issues authorizes only those artifacts. `tdd` keeps its scope gate, no live commissioning and runtime permission from the owning procedure. `orchestrate-issues` keeps: no commit, push, merge, runtime or spending permission from the skill; a bounded request stops at its action; run permission bound to the checkpoint; user review gates; one repository writer; missing review is not a PASS.
+Grilling writes only agreed glossary and spec decisions. Filing issues authorizes only those artifacts. `tdd` keeps its scope gate, no live commissioning and runtime permission from the owning procedure. `orchestrate-issues` keeps: no commit, push, merge, runtime or spending permission from the skill; a bounded request stops at its action; run permission bound to the checkpoint; a new phase supersedes old permission; user review gates; one repository writer and protected live resources; unresolved safety faults block acceptance; missing review is not a PASS.

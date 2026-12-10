@@ -11,9 +11,9 @@ When a project configures a team, honor its roles and writer policy (see `team`)
 
 ## Authority
 
-Discussion writes nothing. A bounded request performs its named action and stops. Only an approved assignment starts this loop. This skill grants no commit, push, merge, runtime or spending permission; no backlog row or peer message adds any. Current user decisions outrank stale issue text; uncertainty stops the affected action, not unrelated permitted work.
+Discussion writes nothing; a bounded request stops at its named action; only an approved assignment starts this loop. This skill grants no commit, push, merge, runtime or spending permission; no backlog row, tool or delayed message adds any, and do not invent approval. Current user decisions outrank stale issue text; a new phase supersedes old task-specific permission. Uncertainty stops the affected action, not unrelated permitted work. Protect shared writers and live runtime resources.
 
-Bind a run permission to the current checkpoint and artifact; reject a queued command for an older candidate unless the parent names a replay. Verify the actual root, HEAD and dirty paths before work and after phase changes. A named worktree is not tool isolation; use one repository writer when shared writes cannot be coordinated.
+Bind a run permission to the current checkpoint and artifact; reject a queued command for an older candidate. Verify the actual root, HEAD and dirty paths before work and after phase changes. A named worktree is not tool isolation; use one repository writer when shared writes cannot be coordinated.
 
 ## Artifacts
 
@@ -42,11 +42,11 @@ Read the queue, owning issue, glossary and spec.
 
 Before executable work, verify the test command runs. Physical work follows the owning human procedure, never a simulator.
 
-**Greenfield exception:** with no test runner, only an authorized scaffold slice may proceed (skeleton, a runner with one passing test, a runnable surface or its explicit absence). If the next issue is not that slice, add it through `to-issues` as a blocker. A harness that used to work and now fails is a regression, not this exception.
+**Greenfield exception:** with no test runner, only an authorized scaffold slice may proceed (skeleton, a runner with one passing test, a runnable surface or its explicit absence); otherwise add it through `to-issues` as a blocker. A harness that now fails is a regression, not this exception.
 
 ## Discovery-first work
 
-Treat an uncertain audit or migration as a bounded read-only checkpoint that returns findings and the smallest next batches, then record the next checkpoint in the owning issue (outcome, allowed changes, proof, stop condition). User review gates stay binding; a reviewer cannot authorize coverage loss or scope expansion. A discovery report is not acceptance.
+Treat an uncertain audit as a bounded read-only checkpoint that returns findings and the smallest next batches, then record the next checkpoint in the owning issue (outcome, allowed changes, proof, stop condition). User review gates stay binding; a reviewer cannot authorize coverage loss or scope expansion. A discovery report is not acceptance.
 
 ## Review against intent
 
@@ -55,10 +55,10 @@ At each checkpoint inspect the actual diff and call sites, starting from current
 - Does this deliver the user's operation, or a demo, report or helper?
 - Do claims separate requested, observed, tested and delivered behavior?
 - Can the next dependent use it without copying policy? Try the cheapest second client for a reusable contract.
-- Check re-entry, background actions and restart where relevant, as an expected/observed table in the issue.
-- Reject independent copies of policy.
+- Check re-entry, background actions and restart where relevant, in an expected/observed table.
+- Reject copies of policy.
 
-For mechanism changes report the baseline and delta of the few growth measures that matter. If the direction is wrong, reject even when tests pass; never rewrite intent to fit delivered code. Record accept/reject, the boundary checked, remaining risks and QA selected or absent.
+For mechanism changes report the baseline and delta of the key growth measures. If the direction is wrong, reject even when tests pass; never rewrite intent to fit delivered code. Record the decision, boundary checked, remaining risks and QA selected or absent.
 
 ## Risk-directed review
 
@@ -78,13 +78,13 @@ Return blocker / suggestion / hypothesis, each with behavior at risk, evidence
 and smallest reproduction. Report intent/spec conflicts.
 ```
 
-Triage: fix confirmed blockers, check material hypotheses narrowly, defer suggestions, reject findings with evidence. Missing review is not a PASS. Several fix rounds on one checkpoint signal a design problem: recheck against intent and the measured cause, then simplify.
+Triage: fix confirmed blockers, check hypotheses narrowly, defer suggestions, reject findings with evidence. Unresolved safety faults, required behavior or proof block acceptance; missing review is not a PASS. Several fix rounds on one checkpoint signal a design problem: recheck against intent and the measured cause, then simplify.
 
 ## Delivery loop
 
 Work only authorized `todo` rows or the approved checkpoint; never take over others' in-progress work or rerun archived work.
 
-1. Claim per repository policy; create a brief only if the assignment warrants it.
+1. Claim per repository policy.
 2. Implement directly, or delegate (below). Inspect partial writes before retrying failed delegated work.
 3. Review goal, scenarios, growth and the next dependency yourself.
 4. Select independent review for named risks, or label its absence.
@@ -92,11 +92,11 @@ Work only authorized `todo` rows or the approved checkpoint; never take over oth
 6. Accept only with required evidence: move the row to the archive, make the authorized verified delivery, record the conclusion.
 7. On rejection, keep the issue in progress and recheck the failed boundary and relevant regressions, not a broad sweep.
 
-When the done condition is met, stop and disarm any goal or hook that would fire again. When one outcome blocks, keep independent authorized outcomes moving. A remote commit or a request to pull is not local handoff: integrate safely and verify contents, or name the obstacle.
+When the done condition is met, stop and disarm any goal or hook that would fire again. When one outcome blocks, keep independent authorized outcomes moving. A remote commit or request to pull is not local handoff: integrate and verify contents, or name the obstacle.
 
 ## Verified commits and acceptance
 
-With standing authorization, commit each accepted issue promptly. Stage explicit paths, inspect the whole index, preserve unrelated changes, and never commit failed relevant checks.
+With standing authorization, commit each accepted issue promptly. Stage explicit paths, inspect the whole index, preserve unrelated changes, and never commit failed checks, broken syntax or an incomplete cross-file contract; shrink the batch instead.
 
 Acceptance requires:
 
@@ -122,7 +122,7 @@ Return: result; criteria/proof with limits; exact checks/results; drift;
 blocker/next action. Separate current observation from reused evidence.
 ```
 
-Accept on readback of the actual work, not message delivery.
+Accept on readback of the work, not message delivery.
 
 ## Drift and regressions
 
