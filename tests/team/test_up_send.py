@@ -44,8 +44,8 @@ class UpTests(Base):
         pi = [a for a in d["agents"] if a["name"] == "pi-r-d"][0]
         self.assertIn("--name", pi["args"])
         self.assertIn("pi/r&d", pi["args"])
-        self.assertIn("fake/big-model", pi["args"])
-        self.assertEqual(pi["args"][pi["args"].index("--thinking") + 1], "high")
+        for flag in ("--model", "--thinking", "--effort"):  # sessions keep the model and effort the user picked
+            self.assertNotIn(flag, pi["args"])
         claude = [a for a in d["agents"] if a["name"] == "claude-r-d"][0]
         self.assertIn("--session-id", claude["args"])
 

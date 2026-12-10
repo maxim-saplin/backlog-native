@@ -44,19 +44,37 @@ class State:
 
     # --- locks -------------------------------------------------------------------------------
     @contextmanager
-    def lock(self, name: str, wait: bool = False):
-        """Exclusive advisory lock. Yields True when held, False when another holder has it (wait=False)."""
+    def lock(self, name: str, wait: bool = False, remove: bool = False):
+        """Exclusive advisory lock. Yields True when held, False when another holder has it (wait=False).
+        With `remove`, the lock file is deleted by the holder when it finishes, so one-shot locks do not pile up."""
         self.locks_dir.mkdir(parents=True, exist_ok=True)
-        handle = open(self.locks_dir / f"{name}.lock", "w")
-        try:
+        path = self.locks_dir / f"{name}.lock"
+        while True:
+            handle = open(path, "w")
             try:
                 fcntl.flock(handle, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
                 held = True
             except BlockingIOError:
                 held = False
+            # A holder that removes its file may have unlinked it between our open and our lock: retry on the new file.
+            if held:
+                try:
+                    if os.stat(path).st_ino != os.fstat(handle.fileno()).st_ino:
+                        handle.close()
+                        continue
+                except OSError:
+                    handle.close()
+                    continue
+            break
+        try:
             yield held
         finally:
+            if held and remove:
+                path.unlink(missing_ok=True)
             handle.close()
+
+    def remove_lock(self, name: str) -> None:
+        (self.locks_dir / f"{name}.lock").unlink(missing_ok=True)
 
     # --- alerts ------------------------------------------------------------------------------
     def alerts(self, unacknowledged_only: bool = True) -> list[dict]:

@@ -133,7 +133,7 @@ class OpenQuestion(Base):
 
 class AgentDir(Base):
     def test_team_agent_dir_becomes_pi_agent_dir_arg(self):
-        self.sb.write_roster('[teams.p]\nharness="pi"\nworkspace="w"\nagent_dir=".pi-agent"\n[teams.p.roles.x]\nmodel="fake/small-model"\n')
+        self.sb.write_roster('[teams.p]\nharness="pi"\nworkspace="w"\nagent_dir=".pi-agent"\n[teams.p.roles.x]\n')
         self.assertEqual(self.sb.run_team("up", "p", "--no-check").returncode, 0)
         args = self.sb.herdr()["agents"][0]["args"]
         self.assertEqual(args[args.index("--agent-dir") + 1], str(self.sb.repo / ".pi-agent"))
@@ -159,7 +159,7 @@ class IntercomCliPath(Base):
 
 class TeamBrokerAndStartup(Base):
     def test_intercom_calls_use_the_teams_own_agent_dir(self):
-        self.sb.write_roster('[teams.p]\nharness="pi"\nworkspace="w"\nagent_dir="own-agent"\n[teams.p.roles.x]\nmodel="fake/small-model"\n')
+        self.sb.write_roster('[teams.p]\nharness="pi"\nworkspace="w"\nagent_dir="own-agent"\n[teams.p.roles.x]\n')
         self.assertEqual(self.sb.run_team("up", "p", "--no-check").returncode, 0)
         # the caller's env names a different (e.g. the real) agent dir; the team's roster must win
         r = self.sb.run_team("send", "p/x", "hi", env={"PI_CODING_AGENT_DIR": "/the/real/agent"})

@@ -348,21 +348,31 @@ class Roster(Base):  # 12, 14, 15
         self.assertEqual(r.returncode, 2)
         self.assertFalse((self.sb.repo / ".agents" / "team.toml").exists())  # nothing written when invalid
 
-    def test_colon_in_model_id(self):
-        from teamlib.baseline import model_base
-        self.assertEqual(model_base("vendor/m:free"), "vendor/m:free")
-        self.assertEqual(model_base("vendor/m:free:high"), "vendor/m:free")
-        self.assertEqual(model_base("fake/big-model:high"), "fake/big-model")
-        text = ('[teams.p]\nharness="pi"\nworkspace="w"\n[teams.p.roles.x]\nmodel="fake/vendor-model:free"\neffort="high"\n')
+    def test_an_old_roster_with_model_and_effort_starts_without_them(self):
+        text = ('[teams.p]\nharness="pi"\nworkspace="w"\n[teams.p.roles.x]\nmodel="fake/vendor-model:free"\neffort="high"\n'
+                '[teams.c]\nharness="claude"\nworkspace="v"\n[teams.c.roles.y]\nmodel="opus"\neffort="max"\n')
         self.sb.write_roster(text)
         self.assertEqual(self.sb.run_team("init", "--no-install").returncode, 0)
-        self.assertEqual(self.sb.run_team("up", "p", "--no-check").returncode, 0)
-        args = [a for a in self.sb.herdr()["agents"]][0]["args"]
-        self.assertEqual(args[args.index("--model") + 1], "fake/vendor-model:free")
-        self.assertEqual(args[args.index("--thinking") + 1], "high")
-        r = self.sb.run_team("check")
-        self.assertIn("pi model fake/vendor-model:free", r.stdout)
-        self.assertNotIn("[FAIL] pi model fake/vendor-model:free", r.stdout)
+        self.assertEqual(self.sb.run_team("up", "--all", "--no-check").returncode, 0)
+        agents = {a["name"]: a for a in self.sb.herdr()["agents"]}
+        for name in ("p-x", "c-y"):
+            for flag in ("--model", "--thinking", "--effort"):
+                self.assertNotIn(flag, agents[name]["args"], name)
+
+    def test_restart_keeps_the_session_and_passes_no_model_flags(self):
+        self.sb.write_roster('[teams.p]\nharness="pi"\nworkspace="w"\n[teams.p.roles.x]\n[teams.c]\nharness="claude"\nworkspace="v"\n[teams.c.roles.y]\n')
+        self.assertEqual(self.sb.run_team("up", "--all", "--no-check").returncode, 0)
+        for role in ("p/x", "c/y"):
+            self.assertEqual(self.sb.run_team("restart", role).returncode, 0)
+        for agent in self.sb.herdr()["agents"]:
+            for flag in ("--model", "--thinking", "--effort"):
+                self.assertNotIn(flag, agent["args"], agent["name"])
+
+    def test_init_refuses_model_and_effort_role_options(self):
+        for option in ("model=x", "effort=high"):
+            r = self.sb.run_team("init", "--team", "pi:pi", "--role", f"a,{option}", "--no-install")
+            self.assertEqual(r.returncode, 2)
+            self.assertIn("not supported", r.stderr)
 
 
 class CheckAdditions(Base):  # 8, 11, 13, 15

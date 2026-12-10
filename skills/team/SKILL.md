@@ -14,7 +14,7 @@ Use one when work spans hours or sessions, a long job needs supervision, or a re
 
 ## Onboard
 
-`team init` is run by the user, or by you after interviewing them. Ask for: the teams (harness `pi` or `claude`, one herdr workspace each); each role's name, model, effort and an optional prompt file; whether a cheap watcher is wanted. It writes `.agents/team.toml`, and for Pi teams adds the pinned baseline to the project's `.pi/settings.json` and the compaction extension to `.pi/extensions/`, then ignores `.team/` and runs `team check`. It never edits global settings; it prints host-level commands for the user.
+`team init` is run by the user, or by you after interviewing them. Ask for: the teams (harness `pi` or `claude`, one herdr workspace each); each role's name and an optional prompt file; whether a cheap watcher is wanted. It writes `.agents/team.toml`, and for Pi teams adds the pinned baseline to the project's `.pi/settings.json` and the compaction extension to `.pi/extensions/`, then ignores `.team/` and runs `team check`. It never edits global settings; it prints host-level commands for the user.
 
 `team check [<team>]` exits non-zero on any failure and prints each fix; it installs nothing. `team up <team>|--all` runs it for the teams it starts; rerun after anything odd. `team status` shows every role; `team restart <team>/<role>` closes and reopens one role on its saved session.
 
@@ -22,7 +22,7 @@ Use one when work spans hours or sessions, a long job needs supervision, or a re
 
 - **Lead** owns the goal, the plan and delivery. Judges delivered work against the brief; no engine does this for the team.
 - **Worker** takes a bounded brief and reports evidence.
-- **Watcher** is a cheap model that supervises long jobs (below).
+- **Watcher** is a cheap model, picked in its own session, that supervises long jobs (below).
 - **Independent reviewer** gets the code and the brief, not the author's conclusion. Use for high-risk or hard-to-reverse work.
 
 ## Primitives
@@ -41,7 +41,7 @@ Nothing re-arms itself. A tick that fails is retried by the next tick, boundedly
 
 ## Watcher pattern
 
-Give long jobs to a watcher on a cheap model. It starts the job, records its pid, arms `team when pid:<n> <owner> …` and an `every` check-in with `--while` on the job, and sends the owner a message on material events only: completion, failure, budget or host trouble, a decision needed. It reports facts and does not decide spending, retries or scope. When the job ends it disarms its wakes (`team wakes`, `team cancel`).
+Give long jobs to a watcher. It starts the job, records its pid, arms `team when pid:<n> <owner> …` and an `every` check-in with `--while` on the job, and sends the owner a message on material events only: completion, failure, budget or host trouble, a decision needed. It reports facts and does not decide spending, retries or scope. When the job ends it disarms its wakes (`team wakes`, `team cancel`).
 
 ## Messages
 

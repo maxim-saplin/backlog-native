@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import pi as pihost
-from .baseline import BASELINE, model_base, name_of
+from .baseline import BASELINE, name_of
 from .harness import harness_for
 from .herdr import Herdr
 from .roster import Roster, ROSTER_REL, load
@@ -73,7 +73,7 @@ def run_checks(repo: Path, roster: Roster | None = None, herdr: Herdr | None = N
         integrations = herdr.integrations()
         for kind in sorted(harnesses):
             status = integrations.get(kind, "unknown")
-            add(OK if status.startswith("current") else WARN, f"herdr {kind} integration", status,
+            add(OK if status.startswith("current") else FAIL, f"herdr {kind} integration", status,
                 "" if status.startswith("current") else f"Run `herdr integration install {kind}` (host-level; team never does it).")
 
     # Claude binary
@@ -90,6 +90,10 @@ def run_checks(repo: Path, roster: Roster | None = None, herdr: Herdr | None = N
         with pihost.using_agent_dir(repo, agent_dir):
             _check_pi(repo, teams, state, add)
 
+    stale = [q for q in roster.ignored if q.partition("/")[0] in {t.name for t in selected}]
+    if stale:
+        add(WARN, "roster model/effort ignored", ", ".join(stale),
+            "`model` and `effort` in .agents/team.toml are ignored; pick them inside each session. Delete the lines.")
     skipped = [r.qualified for t in selected for r in t.roles if r.permissions == "skip"]
     if skipped:
         add(WARN, "permissions skipped", ", ".join(skipped) + " run with --dangerously-skip-permissions",
@@ -157,17 +161,6 @@ def _check_pi(repo: Path, teams: list, state: State, add) -> None:
     else:
         add(FAIL, "pi extensions loaded", "pi-intercom is not loaded in a fresh session in this repo",
             "Check the baseline above, project trust, and enable pi-intercom/index.ts in `pi config`.")
-
-    # Models
-    models = pihost.listed_models()
-    wanted = sorted({r.model for t in teams for r in t.roles if r.model})
-    if models is None:
-        add(WARN, "pi models", "could not run `pi --list-models`", "Check `pi --list-models`.")
-    else:
-        for model in wanted:
-            base = model_base(model)
-            add(OK if base in models else FAIL, f"pi model {base}", "listed" if base in models else "not listed",
-                "" if base in models else "Pick a model from `pi --list-models` or log in: `pi auth login <provider>`.")
 
     # Compaction extension
     target = repo / COMPACTION_TARGET

@@ -34,4 +34,4 @@ Every compaction appends one JSON line to `.team/compaction.jsonl` (shared by al
 
 ## Models
 
-`team check` runs `pi --list-models` and fails when a roster model (`provider/id`) is not listed. Effort is passed as `--thinking <effort>`, so model ids containing a colon (`vendor/model:free`) stay intact.
+The roster has no model or effort. A fresh Pi session starts on Pi's own default; a resumed one keeps the model and thinking level it last used, which Pi restores from the session file. Switch models inside the session. `team check` warns once if an old roster still has `model` or `effort` lines; they are ignored and can be deleted.

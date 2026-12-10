@@ -131,7 +131,7 @@ read slices of a 190 KB file, Pi fired two `threshold` compactions, both through
 The summary used the new layout (Live State, Standing Policy and Active Authority, Key Decisions, Finished) and carried the
 repository's standing rules; no file inventories. Fallbacks are proven offline only (stubbed model). A 503 from the
 provider mid-run was retried by Pi's own retry and did not affect compaction. Note: the second compaction came right after
-the first because a 30k threshold with 20k kept-recent leaves little headroom; real 400k thresholds do not behave that way.
+the first because a 30k threshold with 20k kept-recent leaves little headroom.
 
 ## Cleanup
 

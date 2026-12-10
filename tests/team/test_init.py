@@ -7,8 +7,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "skills" / "team" / "scripts"))
 from fakes import Sandbox  # noqa: E402
 
-ARGS = ["init", "--team", "pi:pi", "--role", "r&d,model=fake/big-model,effort=high,prompt=.agents/lead.md",
-        "--role", "luna,model=fake/small-model", "--team", "claude:claude:claude/custom", "--role", "qa"]
+ARGS = ["init", "--team", "pi:pi", "--role", "r&d,prompt=.agents/lead.md",
+        "--role", "luna", "--team", "claude:claude:claude/custom", "--role", "qa"]
 
 
 class InitTests(unittest.TestCase):
@@ -28,7 +28,7 @@ class InitTests(unittest.TestCase):
         self.assertEqual([x.qualified for x in roster.roles()], ["pi/r&d", "pi/luna", "claude/qa"])
         self.assertEqual(roster.find("pi/r&d").prompt, ".agents/lead.md")
         self.assertEqual(roster.teams["claude"].workspace, "claude/custom")
-        self.assertEqual((self.sb.repo / ".gitignore").read_text(), "node_modules/\n.team/\n")
+        self.assertEqual((self.sb.repo / ".gitignore").read_text(), "node_modules/\n.team/\n.pi/npm/\n")
         # pinned, project-local baseline
         installs = [json.loads(l) for l in (self.sb.state / "pi-installs.log").read_text().splitlines()]
         self.assertEqual(len(installs), 6)
@@ -49,6 +49,14 @@ class InitTests(unittest.TestCase):
         # global Pi and Claude config untouched, byte for byte
         self.assertEqual(self.sb.snapshot_home(), before | {str(self.sb.agent_dir / "trust.json"): self.sb.snapshot_home()[str(self.sb.agent_dir / "trust.json")]})
         self.assertFalse((self.sb.home / ".claude").exists())
+
+    def test_init_ignores_pi_package_folder_once(self):
+        gi = self.sb.repo / ".gitignore"
+        gi.write_text(".pi/npm/\n")  # already there: only .team/ is added
+        self.sb.run_team(*ARGS)
+        self.assertEqual(gi.read_text(), ".pi/npm/\n.team/\n")
+        self.sb.run_team("init")
+        self.assertEqual(gi.read_text(), ".pi/npm/\n.team/\n")
 
     def test_init_is_idempotent_and_keeps_roster_and_edits(self):
         self.sb.run_team(*ARGS)

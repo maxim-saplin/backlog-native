@@ -57,7 +57,7 @@ Three rules follow from that:
 
 ## What belongs in a skill
 
-A lesson enters a skill when a second repository or task needs it, and only when prose is the right lever. A rule that a script, a check or a test can enforce goes there instead, and a single project's incident stays in that project. Each `SKILL.md` has a word ceiling, enforced by `tests/test_skill_size.py`; [the trim disposition table](docs/SKILL-TRIM-DISPOSITION.md) records where each removed rule went.
+A lesson enters a skill when a second repository or task needs it, and only when prose is the right lever. A rule that a script, a check or a test can enforce goes there instead, and a single project's incident stays in that project. One command runs every test, the skill word ceilings and the offline `team` suite (about two minutes, standard library only): `python3 -m unittest discover -s tests`. Each `SKILL.md` has a word ceiling, enforced by `tests/test_skill_size.py`; [the trim disposition table](docs/SKILL-TRIM-DISPOSITION.md) records where each removed rule went.
 
 ## Notes
 

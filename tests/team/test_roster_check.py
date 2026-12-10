@@ -97,11 +97,26 @@ class CheckTests(unittest.TestCase):
         self.assertIn("[FAIL] pi project trust", r.stdout)
         self.assertIn("not trusted", r.stdout)
 
-    def test_unlisted_model_fails_and_extension_probe(self):
+    def test_retired_model_and_effort_keys_warn_once_and_do_not_fail(self):
         self.ready()
-        self.sb.write_roster(ROSTER.replace("fake/small-model", "fake/nope"))
+        self.sb.write_roster(ROSTER.replace('[teams.pi.roles.luna]\n', '[teams.pi.roles.luna]\nmodel = "fake/small-model"\neffort = "high"\n'))
         r = self.sb.run_team("check")
-        self.assertIn("[FAIL] pi model fake/nope", r.stdout)
+        self.assertEqual(r.stdout.count("roster model/effort ignored"), 1, r.stdout)
+        self.assertIn("pi/luna", r.stdout)
+        self.assertNotIn("[FAIL] pi model", r.stdout)
+        self.sb.write_roster(ROSTER)
+        self.assertNotIn("roster model/effort ignored", self.sb.run_team("check").stdout)
+
+    def test_init_and_check_never_list_models(self):
+        self.ready()
+        self.sb.write_roster(ROSTER.replace('[teams.pi.roles.luna]\n', '[teams.pi.roles.luna]\nmodel = "fake/nope"\n'))
+        self.assertEqual(self.sb.run_team("init", "--no-install").returncode, 0)
+        r = self.sb.run_team("check")
+        self.assertNotIn("pi model", r.stdout)
+        self.assertFalse((self.sb.state / "list-models-called").exists())
+
+    def test_extension_probe(self):
+        self.ready()
         r = self.sb.run_team("check", env={"FAKE_PI_NO_INTERCOM": "1"})
         self.assertIn("[FAIL] pi extensions loaded", r.stdout)
 
@@ -152,6 +167,19 @@ class CheckTests(unittest.TestCase):
         r = self.sb.run_team("check", "pi")
         self.assertEqual(r.returncode, 1, r.stdout)
         self.assertIn("[FAIL] intercom broker", r.stdout)
+
+    def test_missing_herdr_integration_fails_only_for_that_teams_harness(self):
+        self.ready()
+        env = {"FAKE_HERDR_NO_INTEGRATION": "claude"}
+        r = self.sb.run_team("check", "claude", env=env)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("[FAIL] herdr claude integration", r.stdout)
+        self.assertIn("herdr integration install claude", r.stdout)
+        r = self.sb.run_team("check", "pi", env=env)  # another harness's integration does not count
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertNotIn("claude integration", r.stdout)
+        r = self.sb.run_team("up", "claude", env=env)  # and `up` does not carry on without it
+        self.assertNotEqual(r.returncode, 0, r.stdout)
 
     def test_herdr_down_fails(self):
         self.ready()

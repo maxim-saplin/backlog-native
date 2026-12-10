@@ -94,10 +94,6 @@ class PiHarness(Harness):
         args = ["--name", role.qualified]
         if role.agent_dir:
             args += ["--agent-dir", str((repo / role.agent_dir).resolve())]
-        if role.model:
-            args += ["--model", role.model]
-        if role.effort:
-            args += ["--thinking", role.effort]
         if role.prompt:
             args += ["--append-system-prompt", str(repo / role.prompt)]
         sess = dict(session)
@@ -123,10 +119,6 @@ class ClaudeHarness(Harness):
         args = ["--name", role.qualified]
         if role.permissions == "skip":
             args.append("--dangerously-skip-permissions")
-        if role.model:
-            args += ["--model", role.model]
-        if role.effort:
-            args += ["--effort", role.effort]
         if role.prompt:
             args += ["--append-system-prompt-file", str(repo / role.prompt)]
         sid = session.get("session_id")

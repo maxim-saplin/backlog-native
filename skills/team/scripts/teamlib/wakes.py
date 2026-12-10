@@ -20,7 +20,7 @@ from pathlib import Path
 from .harness import harness_for, last_entry_time
 from .herdr import Herdr
 from .roster import Roster, load
-from .send import Result, deliver, effective_status, resolve
+from .send import Result, deliver, effective_status, recheck_late, resolve
 
 DEFER_ALERT_TICKS = 3  # every-wake: alert once when a draft has blocked this many ticks
 DEFER_ALERT_SECONDS = int(os.environ.get("TEAM_DEFER_ALERT_SECONDS", "1800"))  # when-wake: same, by time
@@ -269,6 +269,7 @@ def cancel(repo: Path, wake_id: str, cron: Cron | None = None) -> bool:
     if rec:
         rec["status"] = "cancelled"
         save_record(state, rec)
+    state.remove_lock(f"wake-{wake_id}")
     return rec is not None
 
 
@@ -341,6 +342,7 @@ def _tick(repo: Path, state: State, wake_id: str, herdr: Herdr, cron: Cron) -> i
                 rec.update(status="ended", last={"at": now, "result": "condition ended; wake removed"})
                 save_record(state, rec)
                 state.clear_alert_keys(f"{wake_id}:")
+                state.remove_lock(f"wake-{wake_id}")
                 print(f"{_now()} tick {wake_id}: --while ended; wake removed")
                 return 0
             if verdict == "error":
@@ -497,8 +499,31 @@ def reconcile(repo: Path, cron: Cron | None = None) -> tuple[list[dict], int]:
     return problems, armed
 
 
+def refresh_late_proofs(repo: Path, state: State) -> None:
+    """Upgrade wakes whose last delivery was `unproven` to `delivered` when the message has since reached the target."""
+    pending = [r for r in all_records(state) if (r.get("last") or {}).get("result") == "unproven" and r["last"].get("msg")]
+    if not pending:
+        return
+    try:
+        roster = load(repo)
+    except TeamError:
+        return
+    for rec in pending:
+        detail = recheck_late(roster, state, rec["last"]["msg"])
+        if detail:
+            rec["last"] = {**rec["last"], "result": "delivered", "code": 0, "detail": detail, "late": True}
+            save_record(state, rec)
+            state.clear_alert_keys(f"{rec['id']}:")
+            try:
+                with open(record_path(state, rec["id"]).with_suffix(".log"), "a", encoding="utf-8") as handle:
+                    handle.write(f"{_now()} {rec['id']}: late proof: {detail}\n")
+            except OSError:
+                pass
+
+
 def render_wakes(repo: Path, cron: Cron | None = None) -> str:
     state = State(repo)
+    refresh_late_proofs(repo, state)
     problems, armed = reconcile(repo, cron)
     bad = {p["id"]: p for p in problems}
     lines = [f"{armed} armed wake(s)."]

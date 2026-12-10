@@ -35,7 +35,8 @@ if a[:2] == ["status", "server"]:
     print("server:\n  status: running" if not os.environ.get("FAKE_HERDR_DOWN") else "server:\n  status: not running\n  hint: start herdr"); sys.exit(0)
 if a[:2] == ["channel", "show"]: print("stable"); sys.exit(0)
 if a[:2] == ["integration", "status"]:
-    print("pi: current (v9) (/x)\nclaude: current (v11) (/y)"); sys.exit(0)
+    missing = os.environ.get("FAKE_HERDR_NO_INTEGRATION", "").split(",")
+    print("\n".join(f"{k}: " + ("not installed" if k in missing else f"current ({v}) (/p)") for k, v in (("pi", "v9"), ("claude", "v11")))); sys.exit(0)
 if os.environ.get("FAKE_HERDR_DOWN"): err("herdr server not running")
 if a[:2] == ["workspace", "list"]: out({"workspaces": d["workspaces"]})
 if a[:2] == ["workspace", "create"]:
@@ -158,12 +159,9 @@ if a[:1] == ["install"]:
     with open(os.environ["FAKE_STATE"] + "/pi-installs.log", "a") as h: h.write(json.dumps({"args": a, "cwd": str(cwd)}) + "\n")
     s = settings(); s.setdefault("packages", []).append(src)
     (cwd / ".pi").mkdir(exist_ok=True); (cwd / ".pi" / "settings.json").write_text(json.dumps(s)); sys.exit(0)
-if a[:1] == ["--list-models"]:
-    print("provider  model  context  max-out  thinking  images")
-    print("fake  big-model  1M  128K  yes  yes")
-    print("fake  small-model  200K  64K  yes  yes")
-    print("fake  vendor-model:free  200K  64K  yes  yes")
-    sys.exit(0)
+if a[:1] == ["--list-models"]:  # no team command may depend on model listing any more
+    with open(os.environ["FAKE_STATE"] + "/list-models-called", "a") as h: h.write("called\n")
+    print("pi --list-models must not be called", file=sys.stderr); sys.exit(9)
 if "--mode" in a:
     req = json.loads(sys.stdin.readline())
     cmds = []
@@ -345,15 +343,11 @@ ROSTER = '''
 harness = "pi"
 workspace = "pi/repo"
 [teams.pi.roles."r&d"]
-model = "fake/big-model"
-effort = "high"
 [teams.pi.roles.luna]
-model = "fake/small-model"
 
 [teams.claude]
 harness = "claude"
 workspace = "claude/repo"
 [teams.claude.roles."r&d"]
-model = "opus"
 [teams.claude.roles.qa]
 '''

@@ -209,7 +209,7 @@ def deliver(roster: Roster, state: State, herdr: Herdr, target: str, text: str, 
         raise TeamError(f"{sender} and {role.qualified} are on the same team: {native_hint(role)}. "
                         "`team send` is for messages between teams and for wakes.", USAGE)
     msg_id = msg_id or uuid.uuid4().hex[:12]
-    with state.lock(f"msg-{msg_id}") as held:
+    with state.lock(f"msg-{msg_id}", remove=True) as held:
         if not held:
             return Result(SENT_UNPROVEN, "unproven", msg_id, detail="another send of this id is in flight")
         return _deliver(roster, state, herdr, role, sender, msg_id, text, alert_on_fail, alert_key)
@@ -324,6 +324,27 @@ def _deliver(roster, state, herdr, role, sender, msg_id, text, alert_on_fail, al
         last_error = f"{last_error}; fallback: {err}"
     return _fail(state, msg_id, FAIL, "failed", role, f"could not deliver to {role.qualified}: {last_error}",
                  alert_on_fail, alert_key)
+
+
+def recheck_late(roster: Roster, state: State, msg_id: str) -> str | None:
+    """A message that was accepted but not yet in the target's session file (a busy target reads its queue after the
+    turn) stays `unproven` in the ledger. Look again, reading only the bytes written since the send. Returns the proof
+    text when the id has arrived (and marks the ledger delivered), else None. Never sends anything."""
+    prior = state.ledger().get(msg_id) or {}
+    if prior.get("status") != "unproven" or not prior.get("session_path"):
+        return None
+    try:
+        role = resolve(roster, prior["target"])
+    except TeamError:
+        return None
+    probe = SessionProbe(harness_for(role), msg_id)
+    probe.mark(None, prior["session_path"], prior.get("offset", 0))
+    hits = probe.poll()
+    if not hits:
+        return None
+    detail = f"id found in session file on re-check, after the proof window ({_classify(hits)})"
+    _done(state, msg_id, OK, "delivered", role, prior.get("route", ""), detail)
+    return detail
 
 
 def _done(state, msg_id, code, status, role, route, detail) -> Result:

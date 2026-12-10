@@ -210,6 +210,91 @@ class WhenTests(WakeBase):
         self.assertIn("ALERT", self.sb.run_team("wakes").stdout)
 
 
+class LockCleanupTests(WakeBase):
+    def locks(self):
+        return sorted(p.name for p in (self.sb.repo / ".team" / "locks").glob("*.lock"))
+
+    def test_a_finished_send_leaves_no_message_lock(self):
+        r = self.sb.run_team("send", "claude/qa", "hello", env={"TEAM_TEST_SENDER": "pi/luna"})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual([n for n in self.locks() if n.startswith("msg-")], [])
+        self.assertIn("ledger.lock", self.locks())  # the ledger lock stays
+
+    def test_a_fired_every_tick_that_ends_and_a_cancelled_wake_leave_no_wake_lock(self):
+        ended = self.arm_every("--while", "exit 1")
+        self.run_cron_line(ended)
+        kept = self.arm_every("--while", "test -d .")
+        self.run_cron_line(kept)
+        self.assertIn(f"wake-{kept}.lock", self.locks())  # a live every-wake keeps its tick lock
+        self.assertNotIn(f"wake-{ended}.lock", self.locks())
+        self.sb.run_team("cancel", kept)
+        self.assertEqual([n for n in self.locks() if n.startswith("wake-")], [])
+
+    def test_a_lock_removed_while_another_process_waits_is_retaken_not_shared(self):
+        from teamlib.state import State
+        state = State(self.sb.repo)
+        with state.lock("msg-race", remove=True) as first:
+            self.assertTrue(first)
+            with state.lock("msg-race") as second:
+                self.assertFalse(second)  # held: the other holder is refused, as before
+        with state.lock("msg-race") as again:
+            self.assertTrue(again)  # the file was removed and a fresh one is locked normally
+
+
+class LateDeliveryTests(WakeBase):
+    """The 198 dogfood: a process-end wake reached a busy lead after the proof window, yet `team wakes` kept saying `unproven`."""
+
+    def fire_busy(self):
+        self.sb.set_agent("pi-luna", agent_status="working")  # busy: Pi's intercom queues the message until the turn ends
+        self.sb.env["FAKE_INTERCOM_MODE"] = "accept_only"
+        job = subprocess.Popen(["sleep", "60"])
+        self.procs.append(job)
+        r = self.sb.run_team("when", f"pid:{job.pid}", "pi/luna", "the job ended")
+        wid = re.search(r"armed (\w+):", r.stdout).group(1)
+        time.sleep(0.5)
+        job.kill()
+        job.wait()
+        rec = self.wait_status(wid, "fired")
+        self.assertEqual(rec["last"]["result"], "unproven")  # nothing in the session file inside the proof window
+        return wid, rec
+
+    def agent_session(self):
+        agent = [a for a in self.sb.herdr()["agents"] if a["name"] == "pi-luna"][0]
+        return Path(agent["agent_session"]["value"])
+
+    def wait_status(self, wid, status):
+        path = self.sb.repo / ".team" / "wakes" / f"{wid}.json"
+        for _ in range(100):
+            rec = json.loads(path.read_text()) if path.exists() else {}
+            if rec.get("status") == status:
+                return rec
+            time.sleep(0.2)
+        self.fail(f"wake {wid} never reached {status}")
+
+    def test_a_message_the_busy_target_reads_later_is_reported_delivered(self):
+        wid, rec = self.fire_busy()
+        out = self.sb.run_team("wakes").stdout
+        self.assertIn("unproven", out)  # still absent: no false proof
+        # the lead finishes its turn and Pi delivers the queued intercom message
+        with open(self.agent_session(), "a") as handle:
+            handle.write(json.dumps({"type": "custom_message", "customType": "intercom_message",
+                                     "content": f"[team msg {rec['msg_id']}] the job ended"}) + "\n")
+        out = self.sb.run_team("wakes").stdout
+        self.assertRegex(out, rf"{wid} \[fired\].*last: delivered")
+        self.assertNotIn("unproven", out)
+        saved = json.loads((self.sb.repo / ".team" / "wakes" / f"{wid}.json").read_text())
+        self.assertEqual(saved["last"]["result"], "delivered")
+        self.assertIn("re-check", saved["last"]["detail"])
+        ledger = json.loads((self.sb.repo / ".team" / "ledger.json").read_text())
+        self.assertEqual(ledger[rec["msg_id"]]["status"], "delivered")
+        self.assertEqual(self.prompts(), [])  # re-checking never sends a second copy
+
+    def test_a_message_still_absent_stays_unproven(self):
+        wid, rec = self.fire_busy()
+        for _ in range(2):
+            self.assertIn("last: unproven", self.sb.run_team("wakes").stdout)
+
+
 class ReconcileTests(WakeBase):
     def test_removed_crontab_entry_shows_in_wakes_and_check(self):
         wid = self.arm_every()

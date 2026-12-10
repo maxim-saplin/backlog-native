@@ -14,7 +14,7 @@ from .util import TeamError, USAGE, atomic_write, binary, run, write_json
 
 
 def parse_team_specs(specs: list[str], role_specs: list[tuple[int, str]], repo: Path, skip_permissions: bool = False) -> dict:
-    """`--team name:harness[:workspace]` then `--role name[,model=..][,effort=..][,prompt=..]` for the preceding team."""
+    """`--team name:harness[:workspace]` then `--role name[,prompt=..][,permissions=..]` for the preceding team."""
     teams: dict[str, dict] = {}
     names = []
     for _, spec in specs:
@@ -32,8 +32,11 @@ def parse_team_specs(specs: list[str], role_specs: list[tuple[int, str]], repo: 
         role = {}
         for pair in pairs:
             key, _, value = pair.partition("=")
-            if key not in ("model", "effort", "prompt", "permissions"):
-                raise TeamError(f"--role option {key!r} must be model, effort, prompt or permissions.", USAGE)
+            if key in ("model", "effort"):
+                raise TeamError(f"--role option {key!r} is not supported: pick the model and effort inside the session; "
+                                "a restarted session keeps them.", USAGE)
+            if key not in ("prompt", "permissions"):
+                raise TeamError(f"--role option {key!r} must be prompt or permissions.", USAGE)
             role[key] = value
         if skip_permissions and teams[owner[-1]]["harness"] == "claude":
             role.setdefault("permissions", "skip")
@@ -65,9 +68,12 @@ def init(repo: Path, teams: dict | None, *, force: bool = False, update_extensio
     state.dir.mkdir(parents=True, exist_ok=True)
     gi = repo / ".gitignore"
     existing = gi.read_text(encoding="utf-8") if gi.exists() else ""
-    if not any(line.strip().rstrip("/") == str(STATE_REL) for line in existing.splitlines()):
-        atomic_write(gi, existing + ("" if existing.endswith("\n") or not existing else "\n") + f"{STATE_REL}/\n")
-        log.append(f"added {STATE_REL}/ to .gitignore")
+    have = {line.strip().rstrip("/") for line in existing.splitlines()}
+    # .pi/npm/ is where Pi installs project-local packages; it must never be committed
+    missing = [p for p in (str(STATE_REL), ".pi/npm") if p not in have]
+    if missing:
+        atomic_write(gi, existing + ("" if existing.endswith("\n") or not existing else "\n") + "".join(f"{p}/\n" for p in missing))
+        log.append(f"added {', '.join(p + '/' for p in missing)} to .gitignore")
 
     pi_roles = [r for r in roster.roles() if r.harness == "pi"]
     for role in roster.roles():

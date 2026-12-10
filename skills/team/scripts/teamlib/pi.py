@@ -121,18 +121,6 @@ def intercom_loaded(commands: list[dict]) -> bool:
     return False
 
 
-def listed_models() -> set[str] | None:
-    done = run([binary("pi"), "--list-models"], timeout=30)
-    if done.returncode != 0:
-        return None
-    models = set()
-    for line in done.stdout.splitlines()[1:]:
-        parts = line.split()
-        if len(parts) >= 2:
-            models.add(f"{parts[0]}/{parts[1]}")
-    return models
-
-
 # --- intercom broker -----------------------------------------------------------------------------
 def broker_paths() -> tuple[Path, Path]:
     base = agent_dir() / "intercom"

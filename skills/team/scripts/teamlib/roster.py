@@ -21,8 +21,6 @@ class Role:
     name: str
     harness: str
     workspace: str
-    model: str = ""
-    effort: str = ""
     prompt: str = ""
     agent_dir: str = ""  # Pi only: a separate Pi config dir (own settings, auth, trust and intercom broker)
     permissions: str = ""  # "skip" => Claude --dangerously-skip-permissions; empty = harness default
@@ -50,6 +48,7 @@ class Team:
 class Roster:
     repo: Path
     teams: dict[str, Team]
+    ignored: tuple[str, ...] = ()  # `<team>/<role>` entries that still carry the retired `model` or `effort` keys
 
     def roles(self) -> list[Role]:
         return [role for team in self.teams.values() for role in team.roles]
@@ -114,6 +113,7 @@ def parse(text: str, repo: Path, label: str = "roster") -> Roster:
     except tomllib.TOMLDecodeError as exc:
         raise TeamError(f"Roster {path} is not valid TOML: {exc}", USAGE)
     teams: dict[str, Team] = {}
+    ignored: list[str] = []
     raw_teams = data.get("teams")
     if not isinstance(raw_teams, dict) or not raw_teams:
         raise TeamError(f"Roster {path} defines no [teams.<name>].", USAGE)
@@ -136,8 +136,9 @@ def parse(text: str, repo: Path, label: str = "roster") -> Roster:
                 raise TeamError(f"Role name {role_name!r} in team {name!r} must not contain spaces or '/'.", USAGE)
             if not isinstance(spec, dict):
                 raise TeamError(f"Role {name}/{role_name} must be a table.", USAGE)
-            team.roles.append(Role(name, role_name, harness, workspace, str(spec.get("model", "")),
-                                   str(spec.get("effort", "")), str(spec.get("prompt", "")),
+            if "model" in spec or "effort" in spec:
+                ignored.append(f"{name}/{role_name}")
+            team.roles.append(Role(name, role_name, harness, workspace, str(spec.get("prompt", "")),
                                    permissions=_permissions(name, role_name, spec, harness), agent_dir=agent_dir))
         teams[name] = team
     slugs: dict[str, str] = {}
@@ -150,11 +151,11 @@ def parse(text: str, repo: Path, label: str = "roster") -> Roster:
     workspaces = [t.workspace for t in teams.values()]
     if len(set(workspaces)) != len(workspaces):
         raise TeamError("Two teams share one herdr workspace label; give each team its own.", USAGE)
-    return Roster(repo, teams)
+    return Roster(repo, teams, tuple(ignored))
 
 
 def dump(teams: dict[str, dict]) -> str:
-    """Write a roster. `teams` maps name -> {harness, workspace, roles: {role: {model, effort, prompt}}}."""
+    """Write a roster. `teams` maps name -> {harness, workspace, roles: {role: {prompt, permissions}}}."""
     def q(value: str) -> str:
         return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
     lines = ["# Agent team roster. Edit freely; run `team check` afterwards.", ""]
@@ -165,7 +166,7 @@ def dump(teams: dict[str, dict]) -> str:
         lines.append("")
         for role, spec in team["roles"].items():
             lines.append(f"[teams.{name}.roles.{q(role)}]")
-            for key in ("model", "effort", "prompt", "permissions"):
+            for key in ("prompt", "permissions"):
                 if spec.get(key):
                     lines.append(f"{key} = {q(spec[key])}")
             lines.append("")

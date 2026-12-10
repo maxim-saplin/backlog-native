@@ -23,7 +23,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     i = sub.add_parser("init", help="write the roster and repo-local setup")
     i.add_argument("--team", action="append", default=[], metavar="NAME:HARNESS[:WORKSPACE]")
-    i.add_argument("--role", action="append", default=[], metavar="NAME[,model=..][,effort=..][,prompt=..]")
+    i.add_argument("--role", action="append", default=[], metavar="NAME[,prompt=..][,permissions=..]")
     i.add_argument("--force", action="store_true", help="overwrite an existing roster")
     i.add_argument("--update-extension", action="store_true")
     i.add_argument("--skip-permissions", action="store_true", help="set permissions = \"skip\" on every Claude role (unattended; see references/claude-code.md)")

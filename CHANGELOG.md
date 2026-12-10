@@ -2,7 +2,15 @@
 
 ## Unreleased
 
+## 0.2.0
+
 - `team init` no longer writes or rewrites compaction settings: the `compaction.modelOverrides[model].reserveTokens` (context window minus 400k) override, `model_context_windows()` and the `--list-models` lookup that fed it are gone, and `.pi/settings.json` is not reformatted. The team compaction extension (v3) only changes what a summary keeps; when Pi compacts is Pi's or the repository's setting. Log lines lose the always-null `strategy` field. Repositories that relied on `team init` for overrides now keep or remove them themselves; existing overrides are left as they are. Compaction tests set `TEAM_COMPACTION_LOG` to a temp file so they never write a real log (EF #206).
+- `team` no longer reads or writes a model or effort anywhere (EF #212): `model` and `effort` are gone from roles in `.agents/team.toml`, from `team init --role`, and from the `--model`/`--thinking`/`--effort` flags passed at `up`/`restart`; a session keeps whatever you pick inside it. `team check` warns once if an old roster still carries the keys (they are ignored), and no longer validates models, so `pi --list-models` is never called. Tests fail if `init` or `check` call it.
+- Late proof for wakes: a wake or send to a busy Pi target was marked `unproven` when the target only read the message after its turn, though the message id did arrive. `team wakes` now re-checks `unproven` sends, reading only session bytes after the recorded offset, and marks them `delivered` with a detail saying it arrived after the proof window. Reproduced from the EF `.team/wakes/8dae85f0` and `baa1a789` records before the fix.
+- Per-message and per-wake lock files are removed when the send ends or the wake is cancelled or has ended; a live `every` wake keeps its tick lock.
+- `team init` adds `.pi/npm/` to `.gitignore` along with `.team/`.
+- `team check <team>` fails (was a warning) when the herdr integration for that team's harness is missing; other harnesses do not count.
+- One test command runs everything: `tests/team/__init__.py` lets `python3 -m unittest discover -s tests` include the offline `team` suite, so CI cannot skip it. The compaction test that the test model never reaches a real log can now fail (it runs with `TEAM_COMPACTION_LOG` unset in a temp directory). Dropped a stale sentence from `tests/team/LIVE-PROOF.md`.
 
 ## 0.1.1
 

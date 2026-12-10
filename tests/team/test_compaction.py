@@ -120,15 +120,19 @@ class ExtensionTests(unittest.TestCase):
         self.assertEqual(len(explicit.read_text().splitlines()), 1)  # off: nothing more written
 
     def test_the_test_model_never_reaches_a_real_log(self):
-        """Live roles may append to the real log during a run, so only check that our test-only model id is absent from it."""
-        self.run_ext(response=TEXT("s"))
-        self.assertIn("fake/model-1", self.log_file.read_text())  # it is in the temp log
-        root = HERE.parents[1]
-        real = {Path(os.environ["TEAM_COMPACTION_LOG"]) for k in ("TEAM_COMPACTION_LOG",) if k in os.environ and os.environ[k] not in ("", "off")}
-        real |= {root / ".team" / "compaction.jsonl", Path.cwd() / ".team" / "compaction.jsonl"}
-        for p in real:
-            if p.exists() and not p.resolve().is_relative_to(Path(self._tmp.name).resolve()):
-                self.assertNotIn("fake/model-1", p.read_text(), f"{p} received a test log line")
+        """With no TEAM_COMPACTION_LOG and a temp cwd the log must land in the temp repo, never the real one.
+
+        Live roles may append to a real log during a run, so count only lines holding our test-only model id."""
+        marker = "fake/model-1"
+        real = {HERE.parents[1] / ".team" / "compaction.jsonl", Path.cwd() / ".team" / "compaction.jsonl"}
+        real |= {Path(os.environ["TEAM_COMPACTION_LOG"])} if os.environ.get("TEAM_COMPACTION_LOG", "off") not in ("", "off") else set()
+        count = lambda: {p: p.read_text().count(marker) if p.exists() else 0 for p in real}  # noqa: E731
+        before = count()
+        bare = {k: v for k, v in os.environ.items() if k != "TEAM_COMPACTION_LOG"}
+        self.run_ext(_env=bare, response=TEXT("s"))
+        temp_log = self.repo / ".team" / "compaction.jsonl"
+        self.assertEqual(temp_log.read_text().count(marker), 1)  # it went to the temp repo
+        self.assertEqual(count(), before)  # and nothing reached a real log
 
     def test_extension_never_calls_compact_or_reads_ef_names(self):
         text = "\n".join(l for l in EXT.read_text().splitlines() if not l.lstrip().startswith(("*", "/*", "//")))
@@ -137,7 +141,7 @@ class ExtensionTests(unittest.TestCase):
 
 
 class InitLeavesCompactionSettingsAloneTests(unittest.TestCase):
-    ROSTER = '[teams.pi]\nharness = "pi"\nworkspace = "pi/x"\n\n[teams.pi.roles."dev"]\nmodel = "fake/big-model"\n'
+    ROSTER = '[teams.pi]\nharness = "pi"\nworkspace = "pi/x"\n\n[teams.pi.roles."dev"]\n'
 
     def setUp(self):
         self.sb = Sandbox()
