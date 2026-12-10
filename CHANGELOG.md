@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add the optional `team` skill: a roster in `.agents/team.toml` for any number of Pi and Claude Code teams in herdr (TUI); `team init` (roster, pinned project-local Pi baseline, compaction extension), `team check` (never installs), `up`/`status`/`restart`; and primitives `send` (cross-team, proof by message id in the target's session file, never double-sent), `every` and `when` (cron and waiters recorded in `.team/`, reconciled by `wakes`, failures end in an OS alert). Python 3.11+ standard library only; no task runner. Offline tests use fakes for herdr, pi, intercom and crontab.
+
 - Check a design against the measured cause before filing issues: `grill-me` ends a mechanism change with one sentence on how the design stops the cause, shown to the user; `to-issues` does not slice without it. Slice a replacement as build → measure on the real target → switch, with no equivalence machinery (dual replay, shadow, fallback) unless asked. One goal per breakdown. `orchestrate-issues` reviews a new mechanism's design before the first build, treats repeated fix rounds as a design signal, does not accept agreement with the replaced system as proof, and stops (disarms hooks) when done. From a field sprint where a change-driven design could not stop a 1 Hz cause.
 
 - Put human attention first in `STATUS.md`: a numbered **Needs you** section directly under the goal lists every open decision, approval or human-only action, including questions asked in chat and still unanswered, each with a recommendation and what waits on it. Answered items leave the brief and are recorded in their issue; `Needs you: nothing.` when none.

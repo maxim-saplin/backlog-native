@@ -15,6 +15,7 @@ Four skills for running a development backlog inside your repo. Issues are markd
 | **grill-me**                    | Asks one question at a time, checks your answers against the code, and writes the glossary and spec as terms settle.              |
 | **to-issues**                   | Splits a plan into thin vertical slices — one numbered markdown file each, plus a row in the queue.                               |
 | **orchestrate-issues**          | Delivers authorized issues directly as one agent (or with an optional configured team), uses a temporary goal brief for sustained work, checks intent/proof and logs drift. |
+| **team** *(optional)*           | Runs persistent Pi and Claude Code teams in herdr from a repo roster: `team init/check/up`, cross-team `send`, and cron-backed `every`/`when` wakes that fail loudly. See [`skills/team`](skills/team/SKILL.md). |
 | **tdd**                         | Outcome-driven red/green/refactor: independent oracles, the cheapest adequate boundary, and explicit test strengthening, folding and retirement. |
 
 ## Install
