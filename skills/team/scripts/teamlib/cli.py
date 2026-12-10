@@ -42,7 +42,6 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("send", help="deliver a waking message to <team>/<role>")
     s.add_argument("target")
     s.add_argument("text")
-    s.add_argument("--from", dest="sender")
     e = sub.add_parser("every", help="recurring wake via cron")
     e.add_argument("interval")
     e.add_argument("agent")
@@ -116,7 +115,7 @@ def dispatch(args) -> int:
         print(restart(repo, roster, resolve(roster, args.role), herdr, args.force))
         return OK
     if cmd == "send":
-        res = deliver(roster, State(repo), herdr, args.target, args.text, sender=args.sender)
+        res = deliver(roster, State(repo), herdr, args.target, args.text)
         print(f"{res.status} {res.msg_id}" + (f" via {res.route}" if res.route else "") + (f": {res.detail}" if res.detail else ""))
         return res.code
     if cmd == "every":

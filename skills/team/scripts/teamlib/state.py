@@ -74,8 +74,27 @@ class State:
         items = [a for a in out if "ack" not in a]
         return [a for a in items if a.get("id") not in acked] if unacknowledged_only else items
 
-    def alert(self, kind: str, message: str) -> dict:
-        """Tell the human without depending on herdr or the broker: OS notification plus the alert log."""
+    def _alert_keys(self) -> dict:
+        return read_json(self.dir / "alert-keys.json", {})
+
+    def clear_alert_keys(self, prefix: str) -> None:
+        keys = self._alert_keys()
+        kept = {k: v for k, v in keys.items() if not k.startswith(prefix)}
+        if kept != keys:
+            write_json(self.dir / "alert-keys.json", kept)
+
+    def alert(self, kind: str, message: str, key: str | None = None) -> dict | None:
+        """Tell the human without depending on herdr or the broker: OS notification plus the alert log.
+
+        With a `key`, one alert per (key, message) until `clear_alert_keys` sees the cause go away: a cron tick
+        that fails every minute must not raise sixty alerts an hour."""
+        if key is not None:
+            keys = self._alert_keys()
+            if keys.get(key) == message:
+                return None
+            keys[key] = message
+            self.dir.mkdir(parents=True, exist_ok=True)
+            write_json(self.dir / "alert-keys.json", keys)
         record = {"id": f"a{int(time.time() * 1000)}", "at": time.time(), "kind": kind, "message": message}
         self.alerts_file.parent.mkdir(parents=True, exist_ok=True)
         with open(self.alerts_file, "a", encoding="utf-8") as handle:

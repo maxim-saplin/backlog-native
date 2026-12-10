@@ -99,8 +99,8 @@ class InitTests(unittest.TestCase):
         r = self.sb.run_team("up", "--all")  # real check against fakes must pass
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(len(self.sb.herdr()["agents"]), 3)
-        a = self.sb.run_team("send", "claude/qa", "hi from pi", "--from", "pi/r&d")
-        b = self.sb.run_team("send", "pi/r&d", "hi from claude", "--from", "claude/qa")
+        a = self.sb.run_team("send", "claude/qa", "hi from pi", env={"TEAM_TEST_SENDER": "pi/r&d"})
+        b = self.sb.run_team("send", "pi/r&d", "hi from claude", env={"TEAM_TEST_SENDER": "claude/qa"})
         self.assertEqual((a.returncode, b.returncode), (0, 0), a.stdout + b.stdout)
 
 

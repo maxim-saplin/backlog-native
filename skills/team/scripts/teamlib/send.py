@@ -1,6 +1,7 @@
 """`team send`: waking, cross-team, cross-harness delivery with proof and no double-send."""
 from __future__ import annotations
 
+import json
 import os
 import re
 import time
@@ -9,14 +10,17 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import pi as pihost
-from .harness import file_contains, harness_for
+from .harness import harness_for
 from .herdr import Herdr
 from .roster import Role, Roster
 from .state import State
 from .util import BLOCKED, FAIL, NO_TARGET, OK, SENT_UNPROVEN, USAGE, TeamError, binary, run
 
 PRIMARY_ATTEMPTS = 3
+CLI_NAME = "team-cli"  # fixed intercom identity: the sender is in the text, and a live session's name would clash
 FORGED = re.compile(r"\[team msg [^\]]*\]", re.I)
+IDLE = ("idle", "done")
+READ_CAP = 16 * 1024 * 1024
 
 
 @dataclass
@@ -47,8 +51,6 @@ def resolve(roster: Roster, name: str) -> Role:
 def sender_name(roster: Roster, herdr: Herdr, explicit: str | None = None) -> str:
     if explicit:
         return explicit
-    if os.environ.get("TEAM_SELF"):
-        return os.environ["TEAM_SELF"]
     pane = os.environ.get("HERDR_PANE_ID")
     if pane:
         try:
@@ -59,7 +61,7 @@ def sender_name(roster: Roster, herdr: Herdr, explicit: str | None = None) -> st
                             return role.qualified
         except TeamError:
             pass
-    return "human"
+    return os.environ.get("TEAM_TEST_SENDER") or "human"  # TEAM_TEST_SENDER exists for tests only
 
 
 def wire_text(sender: str, msg_id: str, text: str) -> str:
@@ -68,18 +70,99 @@ def wire_text(sender: str, msg_id: str, text: str) -> str:
     return f"[team msg {msg_id}] from {sender}: {body}"
 
 
+# --- session-file proof, reading only bytes written after the send -------------------------------------
+class SessionProbe:
+    """Finds a message id in the bytes appended to the target's session file since `mark`. Real session files
+    are hundreds of MB, so we never rescan: we remember an offset."""
+
+    def __init__(self, harness, needle: str):
+        self.harness, self.needle = harness, needle.encode()
+        self.path: Path | None = None
+        self.offset = 0
+        self.carry = b""
+
+    def mark(self, agent: dict | None, path: str | None = None, offset: int | None = None) -> None:
+        self.path = Path(path) if path else self.harness.session_file(agent or {})
+        if offset is not None:
+            self.offset = offset
+        else:
+            try:
+                self.offset = self.path.stat().st_size if self.path else 0
+            except OSError:
+                self.offset = 0
+
+    def state(self) -> dict:
+        return {"session_path": str(self.path) if self.path else None, "offset": self.offset}
+
+    def poll(self, agent: dict | None = None) -> list[str]:
+        current = self.harness.session_file(agent) if agent is not None else self.path
+        if current and current != self.path:  # the session file changed (new session): read it from the start
+            self.path, self.offset, self.carry = current, 0, b""
+        if not self.path:
+            return []
+        hits: list[bytes] = []
+        try:
+            size = self.path.stat().st_size
+            with open(self.path, "rb") as handle:
+                handle.seek(self.offset)
+                while self.offset < size:
+                    chunk = handle.read(min(READ_CAP, size - self.offset))
+                    if not chunk:
+                        break
+                    self.offset += len(chunk)
+                    data = self.carry + chunk
+                    *whole, self.carry = data.split(b"\n")
+                    hits += [l for l in whole if self.needle in l]
+            if self.needle in self.carry:
+                hits.append(self.carry)
+        except OSError:
+            return []
+        return [h.decode("utf-8", "replace") for h in hits]
+
+
+def _classify(lines: list[str]) -> str:
+    """'delivered' when the id is in a real turn entry; 'queued' when only in a Claude queue-operation enqueue."""
+    kinds = []
+    for line in lines:
+        try:
+            entry = json.loads(line)
+        except json.JSONDecodeError:
+            kinds.append("delivered")
+            continue
+        queue = isinstance(entry, dict) and entry.get("type") == "queue-operation" and entry.get("operation") == "enqueue"
+        kinds.append("queued" if queue else "delivered")
+    return "delivered" if "delivered" in kinds else "queued"
+
+
 def _seqs(agent: dict | None) -> tuple:
     agent = agent or {}
     return agent.get("completion_seq"), agent.get("state_change_seq")
 
 
 def _advanced(before: tuple, after: tuple) -> bool:
-    return any(b is not None and a is not None and a > b or (b is None and a is not None) for b, a in zip(before, after))
+    return any(a is not None and (b is None or a > b) for b, a in zip(before, after))
 
 
-def _intercom_send(role: Role, sender: str, wire: str) -> tuple[bool, str]:
+def _prove(herdr: Herdr, role: Role, probe: SessionProbe, before: tuple, timeout: float) -> tuple[str, str]:
+    """('delivered'|'queued'|'unproven', detail). The id in the session file is the only proof; herdr's counters
+    advancing is recorded in the detail but never counts."""
+    deadline = time.monotonic() + timeout
+    while True:
+        agent = herdr.agent(role.agent_name)
+        hits = probe.poll(agent)
+        if hits:
+            kind = _classify(hits)
+            return kind, "id in session file" + (" (queued behind the running turn)" if kind == "queued" else "")
+        if time.monotonic() >= deadline:
+            moved = agent and _advanced(before, _seqs(agent))
+            return "unproven", ("herdr counters advanced but the id is not in the session file" if moved
+                                else "no sign of the id in the session file or herdr counters")
+        time.sleep(0.25)
+
+
+def _intercom_send(role: Role, wire: str) -> tuple[bool, str]:
     done = run([binary("node"), str(pihost.intercom_cli()), "send", "--to", role.qualified,
-                "--name", sender, "--text", wire, "--json"], timeout=30)
+                "--name", CLI_NAME, "--text", wire, "--json"], timeout=30)
     return done.returncode == 0, (done.stderr or done.stdout).strip()[:300]
 
 
@@ -91,94 +174,113 @@ def _prompt(herdr: Herdr, agent_name: str, wire: str) -> tuple[bool, str]:
         return False, str(exc)
 
 
-def _proved(herdr: Herdr, agent_name: str, harness, before: tuple, msg_id: str, timeout: float) -> tuple[bool, str]:
-    """Primary proof: the id in the session file. Corroboration: herdr's sequence counters advanced."""
-    deadline = time.monotonic() + timeout
-    while True:
-        agent = herdr.agent(agent_name)
-        if file_contains(harness.session_file(agent or {}), msg_id):
-            return True, "id in session file"
-        if agent and _advanced(before, _seqs(agent)):
-            return True, "herdr sequence advanced (corroborated, id not yet in file)"
-        if time.monotonic() >= deadline:
-            return False, "no proof within timeout"
-        time.sleep(0.25)
-
-
 def deliver(roster: Roster, state: State, herdr: Herdr, target: str, text: str, *,
-            sender: str | None = None, msg_id: str | None = None, alert_on_fail: bool = True) -> Result:
+            sender: str | None = None, msg_id: str | None = None, alert_on_fail: bool = True,
+            alert_key: str | None = None) -> Result:
     role = resolve(roster, target)
     sender = sender_name(roster, herdr, sender)
     msg_id = msg_id or uuid.uuid4().hex[:12]
-    prior = state.ledger().get(msg_id)
-    if prior and prior.get("status") in ("delivered", "unproven"):
-        return Result(OK if prior["status"] == "delivered" else SENT_UNPROVEN, prior["status"], msg_id,
-                      prior.get("route", ""), "already sent; ledger prevents a second send")
-    wire = wire_text(sender, msg_id, text)
+    with state.lock(f"msg-{msg_id}") as held:
+        if not held:
+            return Result(SENT_UNPROVEN, "unproven", msg_id, detail="another send of this id is in flight")
+        return _deliver(roster, state, herdr, role, sender, msg_id, text, alert_on_fail, alert_key)
+
+
+def _alert(state: State, alert_on_fail: bool, kind: str, message: str, key: str | None) -> None:
+    if alert_on_fail:
+        state.alert(kind, message, key=f"{key}:{kind}" if key else None)
+
+
+def _deliver(roster, state, herdr, role, sender, msg_id, text, alert_on_fail, alert_key) -> Result:
     harness = harness_for(role)
+    prior = state.ledger().get(msg_id) or {}
+    if prior.get("status") == "delivered":
+        return Result(OK, "delivered", msg_id, prior.get("route", ""), "already sent; ledger prevents a second send")
+    if prior.get("status") in ("sending", "accepted", "unproven") and prior.get("session_path"):
+        # A crash or an earlier unproven send: look for the id in what was written since, before any resend.
+        probe = SessionProbe(harness, msg_id)
+        probe.mark(None, prior["session_path"], prior.get("offset", 0))
+        hits = probe.poll()
+        if hits:
+            kind = _classify(hits)
+            return _done(state, msg_id, OK, "delivered", role, prior.get("route", ""),
+                         f"id found in session file on re-check ({kind})")
+        if prior["status"] in ("accepted", "unproven"):
+            return Result(SENT_UNPROVEN, "unproven", msg_id, prior.get("route", ""),
+                          "accepted earlier, still not in the session file; not resent")
+    wire = wire_text(sender, msg_id, text)
     agent = herdr.find_agent(role.agent_name)
     if not agent:
-        return _fail(state, msg_id, NO_TARGET, "no-target", role, f"{role.qualified} is not running (no herdr agent {role.agent_name!r}). Run `team up {role.team}`.", alert_on_fail)
+        return _fail(state, msg_id, NO_TARGET, "no-target", role,
+                     f"{role.qualified} is not running (no herdr agent {role.agent_name!r}). Run `team up {role.team}`.",
+                     alert_on_fail, alert_key)
     if agent.get("agent_status") == "blocked":
         state.ledger_put(msg_id, {"status": "blocked", "target": role.qualified, "at": time.time()})
-        state.alert("blocked", f"{role.qualified} is blocked on a prompt; message {msg_id} from {sender} was not sent.")
+        _alert(state, alert_on_fail, "blocked",
+               f"{role.qualified} is blocked on a prompt; message {msg_id} from {sender} was not sent.", alert_key)
         return Result(BLOCKED, "blocked", msg_id, detail="target is blocked; human alerted")
     before = _seqs(agent)
-    sfile = harness.session_file(agent)
+    probe = SessionProbe(harness, msg_id)
+    probe.mark(agent)
     timeout = confirm_timeout()
-    state.ledger_put(msg_id, {"status": "sending", "target": role.qualified, "from": sender, "at": time.time()})
+    state.ledger_put(msg_id, {"status": "sending", "target": role.qualified, "from": sender, "at": time.time(), **probe.state()})
 
     accepted, route, last_error = False, "", ""
     for attempt in range(PRIMARY_ATTEMPTS):
+        route = "intercom" if role.harness == "pi" else "herdr-prompt"
         if role.harness == "pi":
-            route = "intercom"
-            accepted, last_error = _intercom_send(role, sender, wire)
+            accepted, last_error = _intercom_send(role, wire)
         else:
-            route = "herdr-prompt"
             accepted, last_error = _prompt(herdr, role.agent_name, wire)
         if accepted:
             break
         time.sleep(min(1.0, 0.2 * (attempt + 1)))
+
     if accepted:
-        ok, how = _proved(herdr, role.agent_name, harness, before, msg_id, timeout)
-        if ok:
+        state.ledger_put(msg_id, {"status": "accepted", "route": route})
+        kind, how = _prove(herdr, role, probe, before, timeout)
+        if kind != "unproven":
             return _done(state, msg_id, OK, "delivered", role, route, how)
-        # Unconfirmed. Fall back only if the id is also absent from the session file (checked above) and the
-        # primary route could have left the message unwoken (Pi). Claude's single route is never resent.
-        if role.harness == "pi" and not file_contains(sfile or harness.session_file(herdr.agent(role.agent_name) or {}), msg_id):
-            ok2, err = _prompt(herdr, role.agent_name, wire)
-            if ok2:
-                ok3, how3 = _proved(herdr, role.agent_name, harness, before, msg_id, timeout)
-                if ok3:
-                    return _done(state, msg_id, OK, "delivered", role, "intercom+herdr-prompt", how3)
-                return _done(state, msg_id, SENT_UNPROVEN, "unproven", role, "intercom+herdr-prompt",
-                             "both routes accepted the message but no proof appeared", alert=alert_on_fail)
-            last_error = err
-        elif file_contains(harness.session_file(herdr.agent(role.agent_name) or {}), msg_id):
+        if role.harness != "pi":
+            return _done(state, msg_id, SENT_UNPROVEN, "unproven", role, route, f"{how}; accepted, not resent")
+        # Pi: fall back only when the target is idle and the id is still absent. A busy target may simply not have
+        # reached the message yet; a second copy would be a double send.
+        now = herdr.agent(role.agent_name) or {}
+        if probe.poll(now):
             return _done(state, msg_id, OK, "delivered", role, route, "id in session file")
-        else:
-            return _done(state, msg_id, SENT_UNPROVEN, "unproven", role, route, "accepted but not yet proven; not resent")
-    elif role.harness == "pi":
-        ok2, err = _prompt(herdr, role.agent_name, wire)  # primary never accepted; nothing was sent, safe to use the fallback
-        if ok2:
-            ok3, how3 = _proved(herdr, role.agent_name, harness, before, msg_id, timeout)
-            if ok3:
-                return _done(state, msg_id, OK, "delivered", role, "herdr-prompt", how3)
-            return _done(state, msg_id, SENT_UNPROVEN, "unproven", role, "herdr-prompt", "fallback accepted but not proven; not resent",
-                         alert=alert_on_fail)
+        if now.get("agent_status") not in IDLE:
+            return _done(state, msg_id, SENT_UNPROVEN, "unproven", role, route,
+                         f"accepted, pending: target is {now.get('agent_status', 'unknown')} and has not reached it ({how})")
+        ok, err = _prompt(herdr, role.agent_name, wire)
+        if not ok:
+            return _done(state, msg_id, SENT_UNPROVEN, "unproven", role, route, f"intercom accepted; fallback failed: {err}")
+        kind, how2 = _prove(herdr, role, probe, before, timeout)
+        if kind != "unproven":
+            return _done(state, msg_id, OK, "delivered", role, "intercom+herdr-prompt", how2)
+        _alert(state, alert_on_fail, "unproven",
+               f"message {msg_id} to {role.qualified} was accepted by intercom and herdr but not proven delivered", alert_key)
+        return _done(state, msg_id, SENT_UNPROVEN, "unproven", role, "intercom+herdr-prompt", how2)
+
+    if role.harness == "pi":  # nothing was accepted, so the fallback cannot double-send
+        ok, err = _prompt(herdr, role.agent_name, wire)
+        if ok:
+            kind, how = _prove(herdr, role, probe, before, timeout)
+            if kind != "unproven":
+                return _done(state, msg_id, OK, "delivered", role, "herdr-prompt", how)
+            _alert(state, alert_on_fail, "unproven",
+                   f"message {msg_id} to {role.qualified} was accepted by herdr but not proven delivered", alert_key)
+            return _done(state, msg_id, SENT_UNPROVEN, "unproven", role, "herdr-prompt", f"{how}; accepted, not resent")
         last_error = f"{last_error}; fallback: {err}"
-    return _fail(state, msg_id, FAIL, "failed", role, f"could not deliver to {role.qualified}: {last_error}", alert_on_fail)
+    return _fail(state, msg_id, FAIL, "failed", role, f"could not deliver to {role.qualified}: {last_error}",
+                 alert_on_fail, alert_key)
 
 
-def _done(state, msg_id, code, status, role, route, detail, alert=None) -> Result:
+def _done(state, msg_id, code, status, role, route, detail) -> Result:
     state.ledger_put(msg_id, {"status": status, "route": route, "target": role.qualified, "proof": detail, "at": time.time()})
-    if alert:
-        state.alert("unproven", f"message {msg_id} to {role.qualified} was accepted via {route} but not proven delivered")
     return Result(code, status, msg_id, route, detail)
 
 
-def _fail(state, msg_id, code, status, role, detail, alert_on_fail) -> Result:
+def _fail(state, msg_id, code, status, role, detail, alert_on_fail, alert_key) -> Result:
     state.ledger_put(msg_id, {"status": status, "target": role.qualified, "error": detail, "at": time.time()})
-    if alert_on_fail:
-        state.alert("undelivered", detail)
+    _alert(state, alert_on_fail, "undelivered", detail, alert_key)
     return Result(code, status, msg_id, detail=detail)

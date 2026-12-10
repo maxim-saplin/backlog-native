@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import signal
 import subprocess
 import tempfile
 from pathlib import Path
@@ -33,12 +34,22 @@ def run(cmd: list[str], *, timeout: float = 30, input: str | None = None,
         cwd: Path | str | None = None, env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
     """Run a command and never raise on failure: a missing binary or timeout becomes returncode 127/124."""
     try:
-        return subprocess.run(cmd, text=True, capture_output=True, timeout=timeout, input=input,
-                              cwd=cwd, env=env, check=False)
-    except FileNotFoundError as exc:
+        proc = subprocess.Popen(cmd, text=True, stdin=subprocess.PIPE if input is not None else subprocess.DEVNULL,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=cwd, env=env,
+                                start_new_session=True)
+    except OSError as exc:
         return subprocess.CompletedProcess(cmd, 127, "", str(exc))
+    try:
+        out, err = proc.communicate(input=input, timeout=timeout)
     except subprocess.TimeoutExpired:
+        # Kill the whole process group: `sh -c 'sleep 99 | cat'` would otherwise keep our pipes open.
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except OSError:
+            pass
+        proc.communicate()
         return subprocess.CompletedProcess(cmd, 124, "", f"timed out after {timeout}s")
+    return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
 
 
 def atomic_write(path: Path, text: str, mode: int = 0o644) -> None:

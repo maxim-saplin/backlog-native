@@ -201,8 +201,10 @@ class WhenTests(WakeBase):
         r = self.sb.run_team("when", f"file:{flag}", "pi/r&d", "job ended")
         wid = re.search(r"armed (\w+):", r.stdout).group(1)
         flag.write_text("")
-        rec = self.wait_status(wid, "fired")
+        rec = self.wait_status(wid, "failed")
         self.assertEqual(rec["last"]["result"], "failed")
+        self.assertEqual(rec["status"], "failed")  # bounded retries, then marked failed
+        self.assertIn("wake-failed", (self.sb.repo / ".team" / "alerts.jsonl").read_text())
         self.assertIn("undelivered", (self.sb.repo / ".team" / "alerts.jsonl").read_text())
         self.assertIn("undelivered", (self.sb.state / "notify.log").read_text())
         self.assertIn("ALERT", self.sb.run_team("wakes").stdout)

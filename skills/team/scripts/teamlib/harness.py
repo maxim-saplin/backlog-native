@@ -41,8 +41,8 @@ class PiHarness(Harness):
     def start_args(self, role, session, repo, fresh_id):
         args = ["--name", role.qualified]
         if role.model:
-            args += ["--model", role.model + (f":{role.effort}" if role.effort else "")]
-        elif role.effort:
+            args += ["--model", role.model]
+        if role.effort:
             args += ["--thinking", role.effort]
         if role.prompt:
             args += ["--append-system-prompt", str(repo / role.prompt)]

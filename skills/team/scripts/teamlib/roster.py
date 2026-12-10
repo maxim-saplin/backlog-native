@@ -70,8 +70,10 @@ class Roster:
         return [self.teams[team]]
 
 
-def _permissions(team: str, role: str, spec: dict) -> str:
+def _permissions(team: str, role: str, spec: dict, harness: str) -> str:
     value = str(spec.get("permissions", ""))
+    if value and harness != "claude":
+        raise TeamError(f"Role {team}/{role}: permissions only applies to Claude roles.", USAGE)
     if value not in ("", "skip"):
         raise TeamError(f"Role {team}/{role}: permissions must be \"skip\" or omitted, got {value!r}.", USAGE)
     return value
@@ -97,9 +99,16 @@ def find_repo(start: Path | None = None, *, must_have_roster: bool = True) -> Pa
 def load(repo: Path) -> Roster:
     path = repo / ROSTER_REL
     try:
-        data = tomllib.loads(path.read_text(encoding="utf-8"))
+        text = path.read_text(encoding="utf-8")
     except FileNotFoundError:
         raise TeamError(f"No roster at {path}. Run `team init`.", USAGE)
+    return parse(text, repo, str(path))
+
+
+def parse(text: str, repo: Path, label: str = "roster") -> Roster:
+    path = label
+    try:
+        data = tomllib.loads(text)
     except tomllib.TOMLDecodeError as exc:
         raise TeamError(f"Roster {path} is not valid TOML: {exc}", USAGE)
     teams: dict[str, Team] = {}
@@ -124,8 +133,15 @@ def load(repo: Path) -> Roster:
                 raise TeamError(f"Role {name}/{role_name} must be a table.", USAGE)
             team.roles.append(Role(name, role_name, harness, workspace, str(spec.get("model", "")),
                                    str(spec.get("effort", "")), str(spec.get("prompt", "")),
-                                   _permissions(name, role_name, spec)))
+                                   _permissions(name, role_name, spec, harness)))
         teams[name] = team
+    slugs: dict[str, str] = {}
+    for team in teams.values():
+        for role in team.roles:
+            other = slugs.setdefault(role.agent_name, role.qualified)
+            if other != role.qualified:
+                raise TeamError(f"Roles {other!r} and {role.qualified!r} collide on the herdr handle {role.agent_name!r} "
+                                "(case and punctuation are folded); rename one.", USAGE)
     workspaces = [t.workspace for t in teams.values()]
     if len(set(workspaces)) != len(workspaces):
         raise TeamError("Two teams share one herdr workspace label; give each team its own.", USAGE)

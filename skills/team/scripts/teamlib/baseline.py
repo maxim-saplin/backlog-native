@@ -14,6 +14,15 @@ BASELINE = (
 COMPACTION_TARGET_TOKENS = 400_000
 
 
+THINKING_LEVELS = ("off", "minimal", "low", "medium", "high", "xhigh", "max")
+
+
+def model_base(model: str) -> str:
+    """Strip a trailing `:<thinking level>` only. Model ids may contain colons themselves (`vendor/model:free`)."""
+    head, sep, tail = model.rpartition(":")
+    return head if sep and tail in THINKING_LEVELS else model
+
+
 def name_of(source: str) -> str:
     """`npm:@scope/pkg@1.2.3` -> `npm:@scope/pkg`."""
     body = source[4:] if source.startswith("npm:") else source

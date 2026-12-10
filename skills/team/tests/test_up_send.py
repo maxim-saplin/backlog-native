@@ -22,7 +22,7 @@ class Base(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
 
     def send(self, target, text, sender="human", **env):
-        return self.sb.run_team("send", target, text, "--from", sender, env=env)
+        return self.sb.run_team("send", target, text, env={"TEAM_TEST_SENDER": sender, **env})
 
     def prompts(self):
         return lines(self.sb.state / "prompts.log")
@@ -40,7 +40,8 @@ class UpTests(Base):
         pi = [a for a in d["agents"] if a["name"] == "pi-r-d"][0]
         self.assertIn("--name", pi["args"])
         self.assertIn("pi/r&d", pi["args"])
-        self.assertIn("fake/big-model:high", pi["args"])
+        self.assertIn("fake/big-model", pi["args"])
+        self.assertEqual(pi["args"][pi["args"].index("--thinking") + 1], "high")
         claude = [a for a in d["agents"] if a["name"] == "claude-r-d"][0]
         self.assertIn("--session-id", claude["args"])
 
@@ -150,7 +151,9 @@ class SendTests(Base):
     def test_ledger_prevents_double_send(self):
         from teamlib.herdr import Herdr  # noqa
         import os
-        os.environ.update(self.sb.env)
+        from unittest.mock import patch
+        patch.dict(os.environ, self.sb.env).start()
+        self.addCleanup(patch.stopall)
         from teamlib.roster import load
         from teamlib.send import deliver
         from teamlib.state import State

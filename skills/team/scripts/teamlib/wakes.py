@@ -1,6 +1,7 @@
 """`team every`, `team when`, `team wakes`: tagged cron entries and detached waiters, reconciled with a repo record."""
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import re
@@ -8,17 +9,19 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
 from .harness import harness_for, last_entry_time
 from .herdr import Herdr
 from .roster import Roster, load
-from .send import deliver, resolve
+from .send import Result, deliver, resolve
 from .state import State
-from .util import SKILL_DIR, TeamError, USAGE, binary, read_json, run, write_json
+from .util import SKILL_DIR, TeamError, USAGE, atomic_write, binary, read_json, run, write_json
 
 TAG = "team-wake"
 WHILE_TIMEOUT = 30.0
@@ -43,19 +46,52 @@ def cron_expr(interval: str) -> str:
 
 
 class Cron:
-    """Reads and rewrites the user's crontab through the `crontab` binary (injectable as TEAM_CRONTAB)."""
+    """Reads and rewrites the user's crontab through the `crontab` binary (injectable as TEAM_CRONTAB).
+
+    The crontab is the user's, shared with everything else on the host, so: an unreadable crontab is an error
+    (never "empty"), every write is preceded by a backup, and read-modify-write holds a host-wide lock."""
+
+    NO_CRONTAB = re.compile(r"^(crontab: )?no crontab for \S+", re.I)
+
+    def __init__(self, repo: Path | None = None):
+        self.repo = repo
 
     def read(self) -> list[str]:
         done = run([binary("crontab"), "-l"], timeout=15)
-        if done.returncode != 0:
-            return []  # "no crontab for user" exits 1
-        return done.stdout.splitlines()
+        if done.returncode == 0:
+            return done.stdout.splitlines()
+        message = (done.stderr or done.stdout).strip()
+        if done.returncode == 1 and self.NO_CRONTAB.match(message):
+            return []
+        raise TeamError(f"Cannot read your crontab (`crontab -l` exited {done.returncode}: {message or 'no output'}); "
+                        "refusing to change it. Fix the crontab service, then retry.")
 
-    def write(self, lines: list[str]) -> None:
+    def _backup(self, lines: list[str]) -> None:
+        if self.repo is not None and lines:
+            State(self.repo).dir.mkdir(parents=True, exist_ok=True)
+            atomic_write(State(self.repo).dir / "crontab.bak", "\n".join(lines) + "\n", 0o600)
+
+    def _write(self, lines: list[str]) -> None:
         text = "\n".join(lines) + ("\n" if lines else "")
         done = run([binary("crontab"), "-"], input=text, timeout=15)
         if done.returncode != 0:
             raise TeamError(f"crontab write failed: {done.stderr.strip() or done.returncode}")
+
+    @contextmanager
+    def _locked(self):
+        path = Path(tempfile.gettempdir()) / f"team-crontab-{os.getuid()}.lock"
+        with open(path, "a") as handle:
+            fcntl.flock(handle, fcntl.LOCK_EX)
+            yield
+
+    def modify(self, change) -> None:
+        """Atomically (under the lock) read the crontab, apply `change(lines) -> lines`, back up and write."""
+        with self._locked():
+            lines = self.read()
+            updated = change(list(lines))
+            if updated != lines:
+                self._backup(lines)
+                self._write(updated)
 
     @staticmethod
     def tag(repo: Path, wake_id: str) -> str:
@@ -70,20 +106,18 @@ class Cron:
         return out
 
     def add(self, repo: Path, wake_id: str, line: str) -> None:
-        self.write([l for l in self.read() if f"# {TAG} id={wake_id} " not in l] + [line])
+        self.modify(lambda lines: [l for l in lines if f"# {TAG} id={wake_id} " not in l] + [line])
 
     def remove(self, repo: Path, wake_id: str) -> None:
-        lines = self.read()
-        kept = [l for l in lines if not re.search(rf"# {TAG} id={re.escape(wake_id)} repo={re.escape(str(repo))}$", l)]
-        if kept != lines:
-            self.write(kept)
+        pattern = re.compile(rf"# {TAG} id={re.escape(wake_id)} repo={re.escape(str(repo))}$")
+        self.modify(lambda lines: [l for l in lines if not pattern.search(l)])
 
 
 def team_cmd() -> str:
     return f"{shlex.quote(sys.executable)} {shlex.quote(str(SKILL_DIR / 'scripts' / 'team'))}"
 
 
-def cron_line(repo: Path, wake_id: str, expr: str) -> str:
+def cron_line(repo: Path, wake_id: str, expr: str) -> tuple[str, list[str]]:
     """A self-contained line: absolute interpreter, explicit PATH/HOME/socket so it works under cron's empty env."""
     env = {"HOME": os.environ.get("HOME", str(Path.home())), "PATH": os.environ.get("PATH", "/usr/bin:/bin")}
     for key in ("HERDR_SOCKET_PATH", "PI_CODING_AGENT_DIR", "XDG_CONFIG_HOME", "XDG_RUNTIME_DIR"):
@@ -94,8 +128,10 @@ def cron_line(repo: Path, wake_id: str, expr: str) -> str:
         if override:
             env[f"TEAM_{name.upper()}"] = override
     assigns = " ".join(f"{k}={shlex.quote(v)}" for k, v in env.items())
-    return (f"{expr} cd {shlex.quote(str(repo))} && env {assigns} {team_cmd()} --repo {shlex.quote(str(repo))} tick {wake_id} "
+    line = (f"{expr} cd {shlex.quote(str(repo))} && env {assigns} {team_cmd()} --repo {shlex.quote(str(repo))} tick {wake_id} "
             f">>{shlex.quote(str(repo / '.team' / 'wakes' / (wake_id + '.log')))} 2>&1 {Cron.tag(repo, wake_id)}")
+    paths = [sys.executable, str(SKILL_DIR / "scripts" / "team"), *(v for k, v in env.items() if k.startswith("TEAM_"))]
+    return line, paths
 
 
 # --- process identity (pid reuse safety) ------------------------------------------------------------
@@ -153,11 +189,11 @@ def arm_every(repo: Path, interval: str, agent: str, text: str, while_cmd: str |
     roster = load(repo)
     role = resolve(roster, agent)
     expr = cron_expr(interval)
-    state, cron = State(repo), cron or Cron()
+    state, cron = State(repo), cron or Cron(repo)
     rec = {"id": new_id(), "type": "every", "agent": role.qualified, "text": text, "interval": interval, "cron": expr,
            "while": while_cmd, "created": time.time(), "status": "armed", "last_tick": None, "last": None,
            "line": None}
-    rec["line"] = cron_line(repo, rec["id"], expr)
+    rec["line"], rec["paths"] = cron_line(repo, rec["id"], expr)
     state.wakes_dir.mkdir(parents=True, exist_ok=True)
     save_record(state, rec)
     try:
@@ -201,7 +237,7 @@ def arm_when(repo: Path, condition: str, agent: str, text: str) -> dict:
 
 
 def cancel(repo: Path, wake_id: str, cron: Cron | None = None) -> bool:
-    state, cron = State(repo), cron or Cron()
+    state, cron = State(repo), cron or Cron(repo)
     rec = load_record(state, wake_id)
     cron.remove(repo, wake_id)
     if rec and rec.get("waiter_pid") and pid_alive(rec["waiter_pid"], rec.get("waiter_start")):
@@ -244,7 +280,27 @@ def eval_while(cmd: str, repo: Path) -> tuple[str, str]:
 
 
 def tick(repo: Path, wake_id: str, herdr: Herdr | None = None, cron: Cron | None = None) -> int:
-    state, cron, herdr = State(repo), cron or Cron(), herdr or Herdr()
+    """One cron tick. Never raises: any failure is recorded in the wake log and the record, and alerted once."""
+    state = State(repo)
+    try:
+        return _tick(repo, state, wake_id, herdr or Herdr(), cron or Cron(repo))
+    except TeamError as exc:
+        return _tick_failed(state, wake_id, str(exc))
+    except Exception as exc:  # a cron job has no one watching its traceback
+        return _tick_failed(state, wake_id, f"{type(exc).__name__}: {exc}")
+
+
+def _tick_failed(state: State, wake_id: str, message: str) -> int:
+    rec = load_record(state, wake_id) or {"id": wake_id}
+    rec["last"] = {"at": time.time(), "result": f"error: {message}"}
+    if rec.get("type"):
+        save_record(state, rec)
+    state.alert("wake-error", f"wake {wake_id}: {message}", key=f"{wake_id}:error")
+    print(f"{_now()} tick {wake_id}: ERROR {message}")
+    return 1
+
+
+def _tick(repo: Path, state: State, wake_id: str, herdr: Herdr, cron: Cron) -> int:
     rec = load_record(state, wake_id)
     if not rec or rec.get("status") != "armed":
         cron.remove(repo, wake_id)
@@ -261,26 +317,39 @@ def tick(repo: Path, wake_id: str, herdr: Herdr | None = None, cron: Cron | None
                 cron.remove(repo, wake_id)
                 rec.update(status="ended", last={"at": now, "result": "condition ended; wake removed"})
                 save_record(state, rec)
+                state.clear_alert_keys(f"{wake_id}:")
                 print(f"{_now()} tick {wake_id}: --while ended; wake removed")
                 return 0
             if verdict == "error":
                 rec["last"] = {"at": now, "result": detail}
                 save_record(state, rec)
-                state.alert("wake-error", f"wake {wake_id} ({rec['agent']}): {detail}. The wake stays armed.")
+                state.alert("wake-error", f"wake {wake_id} ({rec['agent']}): {detail}. The wake stays armed.", key=f"{wake_id}:while")
                 print(f"{_now()} tick {wake_id}: {detail}")
                 return 1
+            state.clear_alert_keys(f"{wake_id}:while")
         roster = load(repo)
         role = resolve(roster, rec["agent"])
         agent = herdr.find_agent(role.agent_name)
-        if agent and agent.get("agent_status") not in ("idle", "done"):
-            rec["last_tick"], rec["last"] = now, {"at": now, "result": f"skipped: agent {agent.get('agent_status')}"}
+        status = (agent or {}).get("agent_status")
+        if agent and status not in ("idle", "done"):
+            rec["last_tick"] = now
+            if status == "working":
+                rec["last"] = {"at": now, "result": "skipped: agent working"}
+                state.clear_alert_keys(f"{wake_id}:")
+            else:  # blocked or unknown is not a normal busy: tell the human, once
+                rec["last"] = {"at": now, "result": f"skipped: agent {status}"}
+                state.alert(f"target-{status}", f"wake {wake_id}: {role.qualified} is {status}; its wake is skipped until it clears.",
+                            key=f"{wake_id}:target-{status}")
             save_record(state, rec)
-            print(f"{_now()} tick {wake_id}: target is {agent.get('agent_status')}; skipped")
+            print(f"{_now()} tick {wake_id}: target is {status}; skipped")
             return 0
         sfile = harness_for(role).session_file(agent or {})
         last = last_entry_time(sfile)
         clock = clock_line(now - last if last else None, now - rec["last_tick"] if rec.get("last_tick") else None)
-        result = deliver(roster, state, herdr, role.qualified, f"{clock} {rec['text']}", sender=f"every/{wake_id}")
+        result = deliver(roster, state, herdr, role.qualified, f"{clock} {rec['text']}", sender=f"every/{wake_id}",
+                         alert_key=wake_id)
+        if result.code in (0, 3):
+            state.clear_alert_keys(f"{wake_id}:")
         rec["last_tick"], rec["last"] = now, {"at": now, "result": result.status, "code": result.code, "route": result.route,
                                                "detail": result.detail, "msg": result.msg_id}
         save_record(state, rec)
@@ -313,20 +382,44 @@ def wait_loop(repo: Path, wake_id: str, herdr: Herdr | None = None) -> int:
         if met:
             break
         time.sleep(poll)
-    roster = load(repo)
-    result = deliver(roster, state, herdr, rec["agent"], f"{detail}. {rec['text']}", sender=f"when/{wake_id}")
-    rec = load_record(state, wake_id) or rec
-    rec.update(status="fired", last={"at": time.time(), "result": result.status, "code": result.code, "route": result.route,
-                                     "detail": result.detail, "msg": result.msg_id})
+    attempts = int(os.environ.get("TEAM_WHEN_ATTEMPTS", "5"))
+    backoff = float(os.environ.get("TEAM_WHEN_BACKOFF", "10"))
+    msg_id = rec.get("msg_id") or uuid.uuid4().hex[:12]  # one id across retries: the ledger prevents a double send
+    rec["msg_id"] = msg_id
     save_record(state, rec)
-    print(f"{_now()} when {wake_id}: {result.status} via {result.route or '-'} ({result.detail})")
-    return 0 if result.code in (0, 3) else result.code
+    result = None
+    for attempt in range(1, attempts + 1):
+        try:
+            roster = load(repo)
+            result = deliver(roster, state, herdr, rec["agent"], f"{detail}. {rec['text']}", sender=f"when/{wake_id}",
+                             msg_id=msg_id, alert_key=wake_id)
+        except TeamError as exc:
+            result = Result(1, "failed", msg_id, detail=str(exc))
+        rec = load_record(state, wake_id) or rec
+        rec["last"] = {"at": time.time(), "result": result.status, "code": result.code, "route": result.route,
+                       "detail": result.detail, "msg": msg_id, "attempt": attempt}
+        if result.code == 0:
+            rec["status"] = "fired"
+            save_record(state, rec)
+            state.clear_alert_keys(f"{wake_id}:")
+            print(f"{_now()} when {wake_id}: delivered via {result.route or '-'} ({result.detail})")
+            return 0
+        save_record(state, rec)  # still armed: the waiter is the retry
+        print(f"{_now()} when {wake_id}: attempt {attempt}/{attempts} {result.status} ({result.detail})")
+        if attempt < attempts:
+            time.sleep(min(backoff * 2 ** (attempt - 1), 300))
+    rec["status"] = "failed"
+    save_record(state, rec)
+    state.alert("wake-failed", f"when-wake {wake_id} to {rec['agent']} gave up after {attempts} attempts: "
+                f"{result.status} ({result.detail}). The event it waited for HAS happened; tell the target yourself.",
+                key=f"{wake_id}:failed")
+    return result.code
 
 
 # --- reporting ------------------------------------------------------------------------------------------
 def reconcile(repo: Path, cron: Cron | None = None) -> tuple[list[dict], int]:
     """(problems, armed_count). Compares repo records with the crontab and waiter processes."""
-    state, cron = State(repo), cron or Cron()
+    state, cron = State(repo), cron or Cron(repo)
     entries = cron.entries(repo)
     problems, armed = [], 0
     recs = {r["id"]: r for r in all_records(state)}

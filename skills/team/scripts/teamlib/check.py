@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import pi as pihost
-from .baseline import BASELINE, name_of
+from .baseline import BASELINE, model_base, name_of
 from .harness import harness_for
 from .herdr import Herdr
 from .roster import Roster, ROSTER_REL, load
@@ -84,6 +84,10 @@ def run_checks(repo: Path, roster: Roster | None = None, herdr: Herdr | None = N
     if pi_teams:
         _check_pi(repo, roster, state, add)
 
+    skipped = [r.qualified for r in roster.roles() if r.permissions == "skip"]
+    if skipped:
+        add(WARN, "permissions skipped", ", ".join(skipped) + " run with --dangerously-skip-permissions",
+            "Intentional? Remove `permissions = \"skip\"` from .agents/team.toml and `team restart` the role.")
     _check_wakes(repo, state, add)
     unacked = state.alerts()
     if unacked:
@@ -99,6 +103,7 @@ def _check_pi(repo: Path, roster: Roster, state: State, add) -> None:
 
     declared = pihost.project_declared(repo)
     configured, error = pihost.configured_packages(repo)
+    configured = {**declared, **configured}  # an untrusted project's packages are hidden from `pi list`
     if error:
         add(FAIL, "pi packages", error, "Check that `pi` runs: `pi --version`.")
     for source, tier in BASELINE:
@@ -113,19 +118,22 @@ def _check_pi(repo: Path, roster: Roster, state: State, add) -> None:
         else:
             add(OK, f"pi package {name}", have + ("" if local else " (user scope; project does not pin it)"))
 
-    trusted, why = pihost.is_trusted(repo)
-    add(OK if trusted else FAIL, "pi project trust", why,
-        "" if trusted else f"Trust this project once: run `pi` in {repo} and answer the prompt, or `/trust`. "
-        "Until then Pi silently skips .pi/settings.json and .pi/extensions.")
-
-    commands, err = pihost.loaded_commands(repo)
+    # Trust, decided from Pi's real behaviour: what a fresh session loads with and without --approve.
+    loaded, err = pihost.loaded_commands(repo, approve=False)
     if err:
         add(FAIL, "pi extensions loaded", err, "Run `pi --mode rpc` manually in the repo to see the failure.")
-    elif pihost.intercom_loaded(commands):
+    elif pihost.intercom_loaded(loaded):
+        add(OK, "pi project trust", "project extensions load in a fresh session")
         add(OK, "pi extensions loaded", "pi-intercom loaded in a fresh session")
     else:
-        add(FAIL, "pi extensions loaded", "pi-intercom is not loaded in a fresh session in this repo",
-            "Enable pi-intercom/index.ts in `pi config`, or check project trust above.")
+        approved, err2 = pihost.loaded_commands(repo, approve=True)
+        if not err2 and pihost.intercom_loaded(approved):
+            add(FAIL, "pi project trust", "pi-intercom loads only with --approve: this project is not trusted",
+                f"Trust it once: run `pi` in {repo} and answer the prompt, or `/trust`. "
+                "Until then Pi silently skips .pi/settings.json and .pi/extensions.")
+        else:
+            add(FAIL, "pi extensions loaded", err2 or "pi-intercom is not loaded in a fresh session in this repo",
+                "Check the baseline above and enable pi-intercom/index.ts in `pi config`.")
 
     # Models
     models = pihost.listed_models()
@@ -134,7 +142,7 @@ def _check_pi(repo: Path, roster: Roster, state: State, add) -> None:
         add(WARN, "pi models", "could not run `pi --list-models`", "Check `pi --list-models`.")
     else:
         for model in wanted:
-            base = model.split(":")[0]
+            base = model_base(model)
             add(OK if base in models else FAIL, f"pi model {base}", "listed" if base in models else "not listed",
                 "" if base in models else "Pick a model from `pi --list-models` or log in: `pi auth login <provider>`.")
 
@@ -174,6 +182,24 @@ def pi_teams_of(roster: Roster):
 
 def _check_wakes(repo: Path, state: State, add) -> None:
     from . import wakes
+    from .host import alert_route, cron_running
+    records = [r for r in wakes.all_records(state) if r.get("status") == "armed"]
+    every = [r for r in records if r["type"] == "every"]
+    running, detail = cron_running()
+    if running is False:
+        add(FAIL if every else WARN, "cron daemon", detail, "Start cron (e.g. `sudo systemctl enable --now cron`); every-wakes need it.")
+    elif running is None:
+        add(WARN, "cron daemon", detail)
+    else:
+        add(OK, "cron daemon", detail)
+    ok, route = alert_route()
+    add(OK if ok else WARN, "alert route", route,
+        "" if ok else "Install notify-send (libnotify-bin) or run on macOS; alerts still land in .team/alerts.jsonl.")
+    for rec in every:
+        for path in rec.get("paths", []):
+            if not Path(path).exists():
+                add(FAIL, f"wake {rec['id']}", f"cron line uses {path}, which no longer exists",
+                    f"`team cancel {rec['id']}` and re-arm from the current install.")
     problems, armed = wakes.reconcile(repo)
     if problems:
         for p in problems:

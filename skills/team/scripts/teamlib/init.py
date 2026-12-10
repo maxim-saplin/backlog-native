@@ -8,9 +8,9 @@ import time
 from pathlib import Path
 
 from . import pi as pihost
-from .baseline import BASELINE, COMPACTION_TARGET_TOKENS, name_of
+from .baseline import BASELINE, COMPACTION_TARGET_TOKENS, model_base, name_of
 from .check import COMPACTION_RECORD, COMPACTION_TARGET, compaction_source, compaction_version
-from .roster import ROSTER_REL, STATE_REL, dump, load
+from .roster import ROSTER_REL, STATE_REL, dump, load, parse
 from .state import State
 from .util import TeamError, USAGE, atomic_write, binary, read_json, run, write_json
 
@@ -40,6 +40,11 @@ def parse_team_specs(specs: list[str], role_specs: list[tuple[int, str]], repo: 
         if skip_permissions and teams[owner[-1]]["harness"] == "claude":
             role.setdefault("permissions", "skip")
         teams[owner[-1]]["roles"][head] = role
+    for name, team in teams.items():
+        if not team["roles"]:
+            raise TeamError(f"--team {name} has no --role; add at least one.", USAGE)
+    if skip_permissions and not any(t["harness"] == "claude" for t in teams.values()):
+        raise TeamError("--skip-permissions applies to Claude roles, but no --team is a claude team.", USAGE)
     return teams
 
 
@@ -65,7 +70,9 @@ def init(repo: Path, teams: dict | None, *, force: bool = False, update_extensio
     if path.exists() and not (force and teams):
         log.append(f"kept existing {ROSTER_REL}")
     elif teams:
-        atomic_write(path, dump(teams))
+        text = dump(teams)
+        parse(text, repo, "the roster you described")  # validate before writing anything
+        atomic_write(path, text)
         log.append(f"wrote {ROSTER_REL}")
     else:
         raise TeamError("No roster yet: pass --team/--role, or write .agents/team.toml first.", USAGE)
@@ -113,7 +120,7 @@ def _compaction(repo: Path, state: State, pi_roles, update: bool) -> list[str]:
     settings_path = repo / ".pi" / "settings.json"
     settings = read_json(settings_path, {})
     overrides = settings.setdefault("compaction", {}).setdefault("modelOverrides", {})
-    for model in sorted({r.model.split(":")[0] for r in pi_roles if r.model}):
+    for model in sorted({model_base(r.model) for r in pi_roles if r.model}):
         window = windows.get(model)
         if window is None:
             log.append(f"warning: no context window known for {model}; set compaction.modelOverrides manually")

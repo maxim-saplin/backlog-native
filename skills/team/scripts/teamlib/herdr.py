@@ -33,7 +33,7 @@ class Herdr:
 
     def server_running(self) -> bool:
         done = run([binary("herdr"), "status", "server"], timeout=10)
-        return done.returncode == 0 and "running" in done.stdout
+        return any(line.strip() == "status: running" for line in done.stdout.splitlines()) and done.returncode == 0
 
     def channel(self) -> str | None:
         done = run([binary("herdr"), "channel", "show"], timeout=10)

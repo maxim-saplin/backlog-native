@@ -50,32 +50,14 @@ def project_declared(repo: Path) -> dict[str, str]:
     return out
 
 
-def is_trusted(repo: Path) -> tuple[bool, str]:
-    """Pi loads `.pi/settings.json` and `.pi/extensions` only after trust; mirrors ~/.pi/agent/trust.json."""
-    needs = (repo / ".pi" / "settings.json").exists() or (repo / ".pi" / "extensions").exists()
-    if not needs:
-        return True, "nothing project-local to trust"
-    try:
-        settings = json.loads((agent_dir() / "settings.json").read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        settings = {}
-    if settings.get("defaultProjectTrust") == "always":
-        return True, "defaultProjectTrust is always"
-    try:
-        trust = json.loads((agent_dir() / "trust.json").read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        trust = {}
-    for candidate in (repo, *repo.parents):
-        if str(candidate) in trust:
-            return bool(trust[str(candidate)]), f"saved decision for {candidate}"
-    return False, "no saved trust decision"
+def loaded_commands(repo: Path, approve: bool) -> tuple[list[dict], str | None]:
+    """Extension commands visible to a fresh RPC session in the repo, without a model call.
 
-
-def loaded_commands(repo: Path) -> tuple[list[dict], str | None]:
-    """Extension commands visible to a fresh RPC session in the repo, without a model call."""
+    Without `approve` this is what Pi really loads for this repo today (saved trust decision or none); with it,
+    what a trusted session would load. The difference is how we detect an untrusted project."""
     env = {k: v for k, v in os.environ.items()
            if k not in ("PI_INTERCOM_SESSION_ID", "PI_SESSION_ID", "PI_SESSION_FILE") and not k.startswith("HERDR_")}
-    done = run([binary("pi"), "--mode", "rpc", "--no-session", "--offline", "--approve"],
+    done = run([binary("pi"), "--mode", "rpc", "--no-session", "--offline", *(["--approve"] if approve else [])],
                input='{"id":"team-check","type":"get_commands"}\n', cwd=repo, env=env, timeout=45)
     if done.returncode != 0:
         return [], f"pi rpc exited {done.returncode}: {(done.stderr or '').strip()[:200]}"
