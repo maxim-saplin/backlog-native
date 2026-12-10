@@ -284,6 +284,9 @@ def _deliver(roster, state, herdr, role, sender, msg_id, text, alert_on_fail, al
         if ok:
             kind, how = _prove(herdr, role, probe, before, timeout)
             if kind != "unproven":
+                _alert(state, alert_on_fail, "rerouted",
+                       f"intercom could not deliver to {role.qualified} ({last_error[:120]}); sent by herdr prompt instead. "
+                       "Check the intercom broker (`team check`).", alert_key)
                 return _done(state, msg_id, OK, "delivered", role, "herdr-prompt", how)
             _alert(state, alert_on_fail, "unproven",
                    f"message {msg_id} to {role.qualified} was accepted by herdr but not proven delivered", alert_key)

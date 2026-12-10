@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "skills" / "team" / "scripts"))
 from fakes import ROSTER  # noqa: E402
 from test_findings import Base  # noqa: E402
 
@@ -194,3 +194,39 @@ class CronLineLimits(Base):
         self.assertIn("missing or was edited", self.sb.run_team("wakes").stdout)
         self.sb.run_team("cancel", wid)
         self.assertNotIn(wid, self.sb.crontab())
+
+
+class Pass3(Base):
+    def setUp(self):
+        super().setUp()
+        self.assertEqual(self.sb.run_team("up", "--all", "--no-check").returncode, 0)
+
+    def test_quoted_prompt_text_higher_up_the_screen_is_not_blocked(self):
+        quoted = ("Earlier you asked: Do you want to proceed?\n  ❯ 1. Yes\n  2. No\nEnter to select · Esc to cancel\n"
+                  + "\n".join(f"reply line {i}" for i in range(12)) + "\n────\n❯ \n────\n  Haiku 5.5 | ctx 3%\n  ⏸ manual mode on\n")
+        (self.sb.state / "screen-claude-qa.txt").write_text(quoted)
+        self.assertEqual(self.send("claude/qa", "hello").returncode, 0)
+
+    def test_real_footers_still_count(self):
+        from teamlib.harness import open_prompt
+        perm = " Do you want to proceed?\n ❯ 1. Yes\n   2. Yes, and don’t ask again\n   4. No\n tab to amend · ctrl+x r to report · esc to cancel\n"
+        ask = "  Which colour?\n  ❯ 1. Red\n       Choose red\n    2. Blue\n       Choose blue\n    3. Type something else\n  ↑/↓ to navigate · enter to select · esc to cancel\n"
+        self.assertTrue(open_prompt(perm))
+        self.assertTrue(open_prompt(ask))
+        self.assertFalse(open_prompt("some answer\n────\n❯ \n────\n  Haiku\n"))
+
+    def test_stale_record_tick_removes_crontab_entry_and_launcher(self):
+        wid = self.arm("every", "5m", "claude/qa", "x")
+        script = self.sb.repo / ".team" / "wakes" / f"{wid}.sh"
+        (self.sb.repo / ".team" / "wakes" / f"{wid}.json").unlink()
+        self.sb.run_team("tick", wid)
+        self.assertNotIn(wid, self.sb.crontab())
+        self.assertFalse(script.exists())
+
+    def test_completion_seq_is_per_agent_not_per_harness(self):
+        before = {a["name"]: "completion_seq" in a for a in self.sb.herdr()["agents"]}
+        self.assertEqual(set(before.values()), {False})  # nobody has completed anything yet
+        self.assertEqual(self.send("claude/qa", "one").returncode, 0)
+        after = {a["name"]: "completion_seq" in a for a in self.sb.herdr()["agents"]}
+        self.assertTrue(after["claude-qa"])  # appears after that agent's first completion
+        self.assertFalse(after["claude-r-d"])

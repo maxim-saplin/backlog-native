@@ -12,12 +12,15 @@ from .roster import Role
 from .util import TeamError, run, binary
 
 # Claude can sit on a question or permission prompt while herdr still reports it `idle`; these footer lines mark one.
-OPEN_PROMPT = re.compile(r"(Enter to select|Esc to cancel|Do you want to (proceed|make this edit|allow)|\(y/n\)|Allow once|"
-                         r"❯\s*1\.\s)", re.I)
+OPEN_PROMPT = re.compile(r"(enter to select|esc to cancel|tab to amend|\(y/n\))", re.I)
+FOOTER_LINES = 6
 
 
 def open_prompt(screen: str) -> bool:
-    return bool(OPEN_PROMPT.search("\n".join(screen.splitlines()[-30:])))
+    """True when the bottom of the screen carries a question or permission footer. Only the last few non-blank,
+    non-rule lines count, so a conversation that merely quotes a prompt higher up does not read as blocked."""
+    lines = [l for l in screen.splitlines() if l.strip() and not set(l.strip()) <= set("─╌━-═ ")]
+    return bool(OPEN_PROMPT.search("\n".join(lines[-FOOTER_LINES:])))
 
 
 PI_SESSION_FILE = re.compile(r"\d{4}-\d{2}-\d{2}T[\d-]+Z_([A-Za-z0-9][A-Za-z0-9._-]*)\.jsonl")

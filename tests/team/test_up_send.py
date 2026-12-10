@@ -4,12 +4,16 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "skills" / "team" / "scripts"))
 from fakes import ROSTER, Sandbox  # noqa: E402
 
 
 def lines(path):
     return [json.loads(l) for l in path.read_text().splitlines()] if path.exists() else []
+
+
+def jl_alerts(sb):
+    return lines(sb.repo / ".team" / "alerts.jsonl")
 
 
 class Base(unittest.TestCase):
@@ -108,6 +112,7 @@ class SendTests(Base):
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertEqual(len(self.intercom()), 3)  # bounded retries
         self.assertEqual(len(self.prompts()), 1)
+        self.assertEqual([a["kind"] for a in jl_alerts(self.sb)], ["rerouted"])  # rerouted and reported
 
     def test_claude_accepted_unproven_is_not_resent(self):
         r = self.send("claude/qa", "hi", FAKE_PROMPT_MODE="accept_only")

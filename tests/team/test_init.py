@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "skills" / "team" / "scripts"))
 from fakes import Sandbox  # noqa: E402
 
 ARGS = ["init", "--team", "pi:pi", "--role", "r&d,model=fake/big-model,effort=high,prompt=.agents/lead.md",

@@ -13,7 +13,7 @@ import tempfile
 import threading
 from pathlib import Path
 
-SKILL = Path(__file__).resolve().parents[1]
+SKILL = Path(__file__).resolve().parents[2] / "skills" / "team"
 TEAM = SKILL / "scripts" / "team"
 
 FAKE_HERDR = r'''#!/usr/bin/env python3
@@ -88,7 +88,7 @@ if a[:2] == ["agent", "start"]:
     p["fg"] = [kind]
     d["agents"].append({"agent": kind, "name": name, "pane_id": pane, "tab_id": p["tab_id"], "workspace_id": p["workspace_id"],
                         "cwd": p["cwd"], "agent_status": "idle", "state_change_seq": 1, "agent_session": sess, "args": rest,
-                        **({"completion_seq": 1} if kind == "pi" else {})})  # real Claude agents have no completion_seq
+                        **({"completion_seq": 1} if os.environ.get("FAKE_COMPLETION_AT_START") else {})})  # any agent lacks it until its first completion
     save(d); out({"agent": {"name": name}})
 if a[:2] == ["agent", "read"]:
     f = Path(os.environ["FAKE_STATE"]) / ("screen-" + a[2] + ".txt")
@@ -117,7 +117,7 @@ if a[:2] == ["agent", "prompt"]:
             line = {"type": "user", "timestamp": ts, "sessionId": sess["value"], "message": {"role": "user", "content": a[3]}}
         with open(path, "a") as h: h.write(json.dumps(line) + "\n")
         x["state_change_seq"] += 1
-        if x["agent_status"] != "working" and "completion_seq" in x: x["completion_seq"] += 1
+        if x["agent_status"] != "working": x["completion_seq"] = x.get("completion_seq", 0) + 1
         save(d)
     out({})
 if a[:2] == ["notification", "show"]:

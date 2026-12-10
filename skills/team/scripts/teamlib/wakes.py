@@ -321,7 +321,8 @@ def _tick(repo: Path, state: State, wake_id: str, herdr: Herdr, cron: Cron) -> i
     rec = load_record(state, wake_id)
     if not rec or rec.get("status") != "armed":
         cron.remove(repo, wake_id)
-        print(f"{_now()} tick {wake_id}: record missing or not armed; removed crontab entry")
+        script_path(repo, wake_id).unlink(missing_ok=True)
+        print(f"{_now()} tick {wake_id}: record missing or not armed; removed crontab entry and launcher")
         return 0
     with state.lock(f"wake-{wake_id}") as held:
         if not held:
