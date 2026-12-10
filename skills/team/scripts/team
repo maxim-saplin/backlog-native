@@ -1,0 +1,10 @@
+#!/usr/bin/env python3
+"""team: onboarding, start and wake primitives for persistent agent teams in herdr."""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from teamlib.cli import main  # noqa: E402
+
+if __name__ == "__main__":
+    raise SystemExit(main())

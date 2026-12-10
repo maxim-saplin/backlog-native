@@ -1,3 +1,2 @@
-.DS_Store
-._*
-/STATUS.md
+__pycache__/
+*.pyc
