@@ -51,7 +51,7 @@ const before = await handlers.session_before_compact(
 );
 if (scenario.after !== false) {
   await handlers.session_compact(
-    { type: "session_compact", compactionEntry: { tokensBefore: prep.tokensBefore }, fromExtension: !!before?.compaction, reason: "threshold", willRetry: false },
+    { type: "session_compact", compactionEntry: { tokensBefore: prep.tokensBefore, details: scenario.entryDetails !== undefined ? scenario.entryDetails : before?.compaction?.details }, fromExtension: !!before?.compaction, reason: "threshold", willRetry: false },
     ctx,
   );
 }

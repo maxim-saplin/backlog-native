@@ -81,6 +81,11 @@ class ExtensionTests(unittest.TestCase):
                 (line,) = self.log()
                 self.assertEqual((line["summary"], line["fallback"], line["policy"]), ("fallback", why, None))
 
+    def test_summary_replaced_by_a_later_extension_is_not_logged_as_custom(self):
+        self.run_ext(response=TEXT("ours"), entryDetails={"strategy": "other"})
+        (line,) = self.log()
+        self.assertEqual((line["summary"], line["fallback"], line["policy"]), ("fallback", "other-extension", None))
+
     def test_abort_cancels_without_logging_a_compaction(self):
         out = self.run_ext(response={"stopReason": "aborted", "content": []}, after=False)
         self.assertEqual(out["before"], {"cancel": True})

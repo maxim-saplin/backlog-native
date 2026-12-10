@@ -175,7 +175,9 @@ export default function teamCompaction(pi: ExtensionAPI) {
 		} catch {
 			after = null;
 		}
-		const custom = event.fromExtension === true && lastFallback === null;
+		// Pi keeps the LAST extension's result, so judge by what was stored, not by what this extension returned.
+		const details = event.compactionEntry.details as { policy?: string } | undefined;
+		const custom = details?.policy === POLICY;
 		writeLog(logPath(ctx.cwd), {
 			ts: new Date().toISOString(),
 			event: "compact",
