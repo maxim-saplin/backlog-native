@@ -95,6 +95,7 @@ class CheckTests(unittest.TestCase):
         (self.sb.agent_dir / "trust.json").write_text("{}")
         r = self.sb.run_team("check")
         self.assertIn("[FAIL] pi project trust", r.stdout)
+        self.assertIn("not trusted", r.stdout)
 
     def test_unlisted_model_fails_and_extension_probe(self):
         self.ready()

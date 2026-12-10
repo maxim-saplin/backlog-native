@@ -21,17 +21,27 @@ def intercom_cli() -> Path:
     return Path(override) if override else agent_dir() / "npm" / "node_modules" / "pi-intercom" / "cli.mjs"
 
 
-def configured_packages(repo: Path) -> tuple[dict[str, str], str | None]:
-    """Map package name -> source as written (`npm:pi-intercom@0.19.0`) from `pi list` run in the repo."""
-    done = run([binary("pi"), "list"], cwd=repo, timeout=30)
+def configured_packages(repo: Path, approve: bool = False) -> tuple[dict[str, str], dict[str, str], str | None]:
+    """(all, project_only, error): package name -> source as written, from `pi list` run in the repo.
+
+    Without `approve` this is what Pi really shows for the repo today. A project's packages are hidden until the
+    project is trusted, while user-scoped ones (often the same pi-intercom) always show, so trust must be judged
+    from the project section alone."""
+    done = run([binary("pi"), "list", *(["--approve"] if approve else [])], cwd=repo, timeout=30)
     if done.returncode != 0:
-        return {}, (done.stderr or done.stdout).strip() or f"pi list exited {done.returncode}"
+        return {}, {}, (done.stderr or done.stdout).strip() or f"pi list exited {done.returncode}"
     found: dict[str, str] = {}
+    project: dict[str, str] = {}
+    scope = ""
     for line in done.stdout.splitlines():
-        if line.startswith("  ") and not line.startswith("   "):
+        if line and not line.startswith(" "):
+            scope = "project" if line.lower().startswith("project") else "user"
+        elif line.startswith("  ") and not line.startswith("   "):
             source = line.strip().removesuffix(" (filtered)")
             found[name_of(source)] = source
-    return found, None
+            if scope == "project":
+                project[name_of(source)] = source
+    return found, project, None
 
 
 def project_settings(repo: Path) -> dict:

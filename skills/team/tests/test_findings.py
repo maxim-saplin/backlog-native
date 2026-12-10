@@ -376,7 +376,7 @@ class CheckAdditions(Base):  # 8, 11, 13, 15
         self.assertIn("[  ok] pi project trust", self.sb.run_team("check").stdout)
         (self.sb.agent_dir / "trust.json").write_text("{}")
         out = self.sb.run_team("check").stdout
-        self.assertIn("[FAIL] pi project trust: pi-intercom loads only with --approve", out)
+        self.assertIn("[FAIL] pi project trust: the project's packages are listed only with --approve", out)
         self.assertNotIn("[FAIL] pi package npm:pi-intercom", out)  # still seen as declared, just not trusted
 
     def test_server_status_matches_exact_line(self):

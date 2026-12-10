@@ -19,7 +19,7 @@ from pathlib import Path
 from .harness import harness_for, last_entry_time
 from .herdr import Herdr
 from .roster import Roster, load
-from .send import Result, deliver, resolve
+from .send import Result, deliver, effective_status, resolve
 from .state import State
 from .util import SKILL_DIR, TeamError, USAGE, atomic_write, binary, read_json, run, write_json
 
@@ -79,8 +79,9 @@ class Cron:
 
     @contextmanager
     def _locked(self):
-        path = Path(tempfile.gettempdir()) / f"team-crontab-{os.getuid()}.lock"
-        with open(path, "a") as handle:
+        cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "team"
+        cache.mkdir(parents=True, exist_ok=True)
+        with open(cache / "crontab.lock", "a") as handle:
             fcntl.flock(handle, fcntl.LOCK_EX)
             yield
 
@@ -120,7 +121,7 @@ def team_cmd() -> str:
 def cron_line(repo: Path, wake_id: str, expr: str) -> tuple[str, list[str]]:
     """A self-contained line: absolute interpreter, explicit PATH/HOME/socket so it works under cron's empty env."""
     env = {"HOME": os.environ.get("HOME", str(Path.home())), "PATH": os.environ.get("PATH", "/usr/bin:/bin")}
-    for key in ("HERDR_SOCKET_PATH", "PI_CODING_AGENT_DIR", "XDG_CONFIG_HOME", "XDG_RUNTIME_DIR"):
+    for key in ("HERDR_SOCKET_PATH", "PI_CODING_AGENT_DIR", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_RUNTIME_DIR"):
         if os.environ.get(key):
             env[key] = os.environ[key]
     for name in ("herdr", "pi", "node", "claude", "crontab"):
@@ -330,7 +331,7 @@ def _tick(repo: Path, state: State, wake_id: str, herdr: Herdr, cron: Cron) -> i
         roster = load(repo)
         role = resolve(roster, rec["agent"])
         agent = herdr.find_agent(role.agent_name)
-        status = (agent or {}).get("agent_status")
+        status = effective_status(herdr, role, agent)
         if agent and status not in ("idle", "done"):
             rec["last_tick"] = now
             if status == "working":
@@ -398,11 +399,11 @@ def wait_loop(repo: Path, wake_id: str, herdr: Herdr | None = None) -> int:
         rec = load_record(state, wake_id) or rec
         rec["last"] = {"at": time.time(), "result": result.status, "code": result.code, "route": result.route,
                        "detail": result.detail, "msg": msg_id, "attempt": attempt}
-        if result.code == 0:
+        if result.code in (0, 3):  # 3 = accepted but not yet proven: not a failure, and never resent
             rec["status"] = "fired"
             save_record(state, rec)
             state.clear_alert_keys(f"{wake_id}:")
-            print(f"{_now()} when {wake_id}: delivered via {result.route or '-'} ({result.detail})")
+            print(f"{_now()} when {wake_id}: {result.status} via {result.route or '-'} ({result.detail})")
             return 0
         save_record(state, rec)  # still armed: the waiter is the retry
         print(f"{_now()} when {wake_id}: attempt {attempt}/{attempts} {result.status} ({result.detail})")

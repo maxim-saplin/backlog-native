@@ -11,6 +11,15 @@ from pathlib import Path
 from .roster import Role
 from .util import TeamError, run, binary
 
+# Claude can sit on a question or permission prompt while herdr still reports it `idle`; these footer lines mark one.
+OPEN_PROMPT = re.compile(r"(Enter to select|Esc to cancel|Do you want to (proceed|make this edit|allow)|\(y/n\)|Allow once|"
+                         r"❯\s*1\.\s)", re.I)
+
+
+def open_prompt(screen: str) -> bool:
+    return bool(OPEN_PROMPT.search("\n".join(screen.splitlines()[-30:])))
+
+
 PI_SESSION_FILE = re.compile(r"\d{4}-\d{2}-\d{2}T[\d-]+Z_([A-Za-z0-9][A-Za-z0-9._-]*)\.jsonl")
 
 

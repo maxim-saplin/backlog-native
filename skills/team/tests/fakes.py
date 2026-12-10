@@ -88,6 +88,9 @@ if a[:2] == ["agent", "start"]:
                         "cwd": p["cwd"], "agent_status": "idle", "state_change_seq": 1, "agent_session": sess, "args": rest,
                         **({"completion_seq": 1} if kind == "pi" else {})})  # real Claude agents have no completion_seq
     save(d); out({"agent": {"name": name}})
+if a[:2] == ["agent", "read"]:
+    f = Path(os.environ["FAKE_STATE"]) / ("screen-" + a[2] + ".txt")
+    print(f.read_text() if f.exists() else "some output\n❯ "); sys.exit(0)
 if a[:2] == ["agent", "prompt"]:
     m = [x for x in d["agents"] if x["name"] == a[2]]
     if not m: err("agent_not_found")
@@ -138,8 +141,14 @@ def trusted():
     return any(t.get(str(c)) is True for c in (cwd, *cwd.parents))
 if a[:1] == ["list"]:
     shown = pkgs() if trusted() else []   # real pi reads project settings only after trust
-    print("Project packages:" if shown else "No packages")
-    for p in shown: print(f"  {p}"); print(f"    {cwd}/.pi/npm/{p}")
+    user = [u for u in os.environ.get("FAKE_PI_USER_PACKAGES", "").split(",") if u]
+    if not shown and not user: print("No packages installed")
+    if user:
+        print("User packages:")
+        for p in user: print(f"  {p}"); print(f"    /home/user/.pi/agent/npm/{p}")
+    if shown:
+        print("Project packages:")
+        for p in shown: print(f"  {p}"); print(f"    {cwd}/.pi/npm/{p}")
     sys.exit(0)
 if a[:1] == ["install"]:
     src = a[-1]
@@ -156,10 +165,10 @@ if a[:1] == ["--list-models"]:
 if "--mode" in a:
     req = json.loads(sys.stdin.readline())
     cmds = []
-    if trusted():
-        for p in pkgs():
-            if p.startswith("npm:pi-intercom"):
-                cmds.append({"name": "intercom", "source": "extension", "sourceInfo": {"source": p, "path": "/x/pi-intercom/index.ts"}})
+    user = [u for u in os.environ.get("FAKE_PI_USER_PACKAGES", "").split(",") if u]
+    for p in user + (pkgs() if trusted() else []):
+        if p.startswith("npm:pi-intercom"):
+            cmds.append({"name": "intercom", "source": "extension", "sourceInfo": {"source": p, "path": "/x/pi-intercom/index.ts", "scope": "user" if p in user else "project"}})
     if os.environ.get("FAKE_PI_NO_INTERCOM"): cmds = []
     print(json.dumps({"id": req["id"], "type": "response", "success": True, "data": {"commands": cmds}}))
     sys.exit(0)

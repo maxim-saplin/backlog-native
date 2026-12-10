@@ -102,7 +102,7 @@ def _check_pi(repo: Path, roster: Roster, state: State, add) -> None:
         "" if alive else "Start any Pi session with pi-intercom loaded (it spawns the broker); team never restarts a broker.")
 
     declared = pihost.project_declared(repo)
-    configured, error = pihost.configured_packages(repo)
+    configured, project_listed, error = pihost.configured_packages(repo)
     configured = {**declared, **configured}  # an untrusted project's packages are hidden from `pi list`
     if error:
         add(FAIL, "pi packages", error, "Check that `pi` runs: `pi --version`.")
@@ -118,22 +118,32 @@ def _check_pi(repo: Path, roster: Roster, state: State, add) -> None:
         else:
             add(OK, f"pi package {name}", have + ("" if local else " (user scope; project does not pin it)"))
 
-    # Trust, decided from Pi's real behaviour: what a fresh session loads with and without --approve.
+    # Trust, decided from Pi's real behaviour and from PROJECT-scoped items only: user-scoped packages (often the same
+    # pi-intercom) load either way and would give a false OK.
+    if declared:
+        hidden = [n for n in declared if n not in project_listed]
+        if hidden:
+            _, approved_project, _err = pihost.configured_packages(repo, approve=True)
+            if all(n in approved_project for n in hidden):
+                add(FAIL, "pi project trust", "the project's packages are listed only with --approve: this project is not trusted",
+                    f"Trust it once: run `pi` in {repo} and answer the prompt, or `/trust`. "
+                    "Until then Pi silently skips .pi/settings.json and .pi/extensions.")
+            else:
+                add(FAIL, "pi project trust", "Pi does not list the project's declared packages even with --approve",
+                    "Check .pi/settings.json is valid JSON and `pi list --approve` in the repo.")
+        else:
+            add(OK, "pi project trust", "project-scoped packages are listed without --approve")
+    else:
+        add(WARN, "pi project trust", "no project-scoped packages declared, so trust cannot be judged", "Run `team init`.")
+
     loaded, err = pihost.loaded_commands(repo, approve=False)
     if err:
         add(FAIL, "pi extensions loaded", err, "Run `pi --mode rpc` manually in the repo to see the failure.")
     elif pihost.intercom_loaded(loaded):
-        add(OK, "pi project trust", "project extensions load in a fresh session")
         add(OK, "pi extensions loaded", "pi-intercom loaded in a fresh session")
     else:
-        approved, err2 = pihost.loaded_commands(repo, approve=True)
-        if not err2 and pihost.intercom_loaded(approved):
-            add(FAIL, "pi project trust", "pi-intercom loads only with --approve: this project is not trusted",
-                f"Trust it once: run `pi` in {repo} and answer the prompt, or `/trust`. "
-                "Until then Pi silently skips .pi/settings.json and .pi/extensions.")
-        else:
-            add(FAIL, "pi extensions loaded", err2 or "pi-intercom is not loaded in a fresh session in this repo",
-                "Check the baseline above and enable pi-intercom/index.ts in `pi config`.")
+        add(FAIL, "pi extensions loaded", "pi-intercom is not loaded in a fresh session in this repo",
+            "Check the baseline above, project trust, and enable pi-intercom/index.ts in `pi config`.")
 
     # Models
     models = pihost.listed_models()

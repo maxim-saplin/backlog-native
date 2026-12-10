@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import pi as pihost
-from .harness import harness_for
+from .harness import harness_for, open_prompt
 from .herdr import Herdr
 from .roster import Role, Roster
 from .state import State
@@ -67,7 +67,11 @@ def sender_name(roster: Roster, herdr: Herdr, explicit: str | None = None) -> st
 def wire_text(sender: str, msg_id: str, text: str) -> str:
     """The sender prefix and id are added here; any lookalike prefix inside the text is defanged."""
     body = FORGED.sub("[quoted team msg]", text)
-    return f"[team msg {msg_id}] from {sender}: {body}"
+    wire = f"[team msg {msg_id}] from {sender}: {body}"
+    if "/" in sender and sender.split("/")[0] not in ("every", "when"):
+        # intercom replies would go to the CLI's fixed name and be lost; point at the real route
+        wire += f'\n(reply: team send {sender} "...")'
+    return wire
 
 
 # --- session-file proof, reading only bytes written after the send -------------------------------------
@@ -134,6 +138,14 @@ def _classify(lines: list[str]) -> str:
     return "delivered" if "delivered" in kinds else "queued"
 
 
+def effective_status(herdr: Herdr, role: Role, agent: dict | None) -> str | None:
+    """herdr's status, except that a Claude pane showing an open question or permission prompt is `blocked`."""
+    status = (agent or {}).get("agent_status")
+    if agent and role.harness == "claude" and status in ("idle", "done", "unknown", None) and open_prompt(herdr.screen(role.agent_name)):
+        return "blocked"
+    return status
+
+
 def _seqs(agent: dict | None) -> tuple:
     agent = agent or {}
     return agent.get("completion_seq"), agent.get("state_change_seq")
@@ -196,10 +208,15 @@ def _deliver(roster, state, herdr, role, sender, msg_id, text, alert_on_fail, al
     prior = state.ledger().get(msg_id) or {}
     if prior.get("status") == "delivered":
         return Result(OK, "delivered", msg_id, prior.get("route", ""), "already sent; ledger prevents a second send")
-    if prior.get("status") in ("sending", "accepted", "unproven") and prior.get("session_path"):
+    if prior.get("status") in ("sending", "accepted", "unproven"):
         # A crash or an earlier unproven send: look for the id in what was written since, before any resend.
         probe = SessionProbe(harness, msg_id)
-        probe.mark(None, prior["session_path"], prior.get("offset", 0))
+        if prior.get("session_path"):
+            probe.mark(None, prior["session_path"], prior.get("offset", 0))
+        else:  # the path was unknown when we sent: re-resolve it and scan only the tail
+            live = herdr.find_agent(role.agent_name)
+            probe.mark(live)
+            probe.offset = max(0, probe.offset - READ_CAP)
         hits = probe.poll()
         if hits:
             kind = _classify(hits)
@@ -214,7 +231,7 @@ def _deliver(roster, state, herdr, role, sender, msg_id, text, alert_on_fail, al
         return _fail(state, msg_id, NO_TARGET, "no-target", role,
                      f"{role.qualified} is not running (no herdr agent {role.agent_name!r}). Run `team up {role.team}`.",
                      alert_on_fail, alert_key)
-    if agent.get("agent_status") == "blocked":
+    if effective_status(herdr, role, agent) == "blocked":
         state.ledger_put(msg_id, {"status": "blocked", "target": role.qualified, "at": time.time()})
         _alert(state, alert_on_fail, "blocked",
                f"{role.qualified} is blocked on a prompt; message {msg_id} from {sender} was not sent.", alert_key)

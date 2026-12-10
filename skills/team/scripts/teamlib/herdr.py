@@ -73,6 +73,11 @@ class Herdr:
                 return agent
         return None
 
+    def screen(self, target: str, lines: int = 30) -> str:
+        """The bottom of an agent's visible terminal, as plain text ('' if unreadable)."""
+        done = run([binary("herdr"), "agent", "read", target, "--source", "visible", "--lines", str(lines)], timeout=self.timeout)
+        return done.stdout if done.returncode == 0 else ""
+
     def shell_is_idle(self, pane_id: str) -> bool:
         info = self._call("pane", "process-info", "--pane", pane_id).get("process_info", {})
         procs = info.get("foreground_processes", [])
