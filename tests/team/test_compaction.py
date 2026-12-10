@@ -1,5 +1,6 @@
-"""The team compaction extension, run offline under Node with the Pi packages stubbed, and init's override rewrite."""
+"""The team compaction extension, run offline under Node with the Pi packages stubbed, and the rule that `team init` leaves compaction settings alone."""
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -24,19 +25,22 @@ class ExtensionTests(unittest.TestCase):
         self.addCleanup(self._tmp.cleanup)
         self.repo = Path(self._tmp.name)
         (self.repo / ".team").mkdir()
+        # Never write a real log: an inherited TEAM_COMPACTION_LOG (live roles set one) would receive the test lines.
+        self.log_file = self.repo / ".team" / "compaction.jsonl"
+        self.env = {**os.environ, "TEAM_COMPACTION_LOG": str(self.log_file)}
 
-    def run_ext(self, **scenario):
+    def run_ext(self, _env=None, **scenario):
         scenario.setdefault("cwd", str(self.repo))
         scenario.setdefault("sessionName", "pi/dev")
         path = self.repo / "scenario.json"
         path.write_text(json.dumps(scenario))
         done = subprocess.run(["node", "--import", str(HERE / "compaction" / "register.mjs"), str(HERE / "compaction" / "run.mjs"),
-                               str(EXT), str(path)], capture_output=True, text=True, timeout=60)
+                               str(EXT), str(path)], capture_output=True, text=True, timeout=60, env=_env or self.env)
         self.assertEqual(done.returncode, 0, done.stderr)
         return json.loads(done.stdout)
 
     def log(self):
-        p = self.repo / ".team" / "compaction.jsonl"
+        p = self.log_file
         return [json.loads(line) for line in p.read_text().splitlines()] if p.exists() else []
 
     def test_custom_prompt_keeps_policy_and_drops_inventories(self):
@@ -75,7 +79,7 @@ class ExtensionTests(unittest.TestCase):
         }
         for why, scenario in cases.items():
             with self.subTest(why):
-                (self.repo / ".team" / "compaction.jsonl").unlink(missing_ok=True)
+                self.log_file.unlink(missing_ok=True)
                 out = self.run_ext(**scenario)
                 self.assertIsNone(out["before"])
                 (line,) = self.log()
@@ -106,16 +110,25 @@ class ExtensionTests(unittest.TestCase):
 
     def test_log_is_optional(self):
         shutil.rmtree(self.repo / ".team")
-        self.run_ext(response=TEXT("s"))
+        bare = {k: v for k, v in os.environ.items() if k != "TEAM_COMPACTION_LOG"}
+        self.run_ext(_env=bare, response=TEXT("s"))
         self.assertFalse((self.repo / ".team").exists())  # no .team/ -> no log, nothing created
         explicit = self.repo / "elsewhere" / "log.jsonl"
-        import os
-        os.environ["TEAM_COMPACTION_LOG"] = str(explicit)
-        try:
-            self.run_ext(response=TEXT("s"))
-        finally:
-            del os.environ["TEAM_COMPACTION_LOG"]
+        self.run_ext(_env={**bare, "TEAM_COMPACTION_LOG": str(explicit)}, response=TEXT("s"))
         self.assertEqual(len(explicit.read_text().splitlines()), 1)
+        self.run_ext(_env={**bare, "TEAM_COMPACTION_LOG": "off"}, response=TEXT("s"))
+        self.assertEqual(len(explicit.read_text().splitlines()), 1)  # off: nothing more written
+
+    def test_the_test_model_never_reaches_a_real_log(self):
+        """Live roles may append to the real log during a run, so only check that our test-only model id is absent from it."""
+        self.run_ext(response=TEXT("s"))
+        self.assertIn("fake/model-1", self.log_file.read_text())  # it is in the temp log
+        root = HERE.parents[1]
+        real = {Path(os.environ["TEAM_COMPACTION_LOG"]) for k in ("TEAM_COMPACTION_LOG",) if k in os.environ and os.environ[k] not in ("", "off")}
+        real |= {root / ".team" / "compaction.jsonl", Path.cwd() / ".team" / "compaction.jsonl"}
+        for p in real:
+            if p.exists() and not p.resolve().is_relative_to(Path(self._tmp.name).resolve()):
+                self.assertNotIn("fake/model-1", p.read_text(), f"{p} received a test log line")
 
     def test_extension_never_calls_compact_or_reads_ef_names(self):
         text = "\n".join(l for l in EXT.read_text().splitlines() if not l.lstrip().startswith(("*", "/*", "//")))
@@ -123,46 +136,44 @@ class ExtensionTests(unittest.TestCase):
         self.assertNotIn("Eval Foundry", text)
 
 
-class InitOverrideTests(unittest.TestCase):
+class InitLeavesCompactionSettingsAloneTests(unittest.TestCase):
+    ROSTER = '[teams.pi]\nharness = "pi"\nworkspace = "pi/x"\n\n[teams.pi.roles."dev"]\nmodel = "fake/big-model"\n'
+
     def setUp(self):
         self.sb = Sandbox()
         self.addCleanup(self.sb.cleanup)
         self.sb.start_broker()
+        self.env_log = self.sb.repo / ".team" / "compaction.jsonl"
         (self.sb.agent_dir / "trust.json").write_text(json.dumps({str(self.sb.repo): True}))
         self.roster = self.sb.repo / ".agents" / "team.toml"
         self.roster.parent.mkdir(parents=True, exist_ok=True)
+        self.roster.write_text(self.ROSTER)
+        self.settings = self.sb.repo / ".pi" / "settings.json"
 
-    def overrides(self):
-        return json.loads((self.sb.repo / ".pi" / "settings.json").read_text())["compaction"]["modelOverrides"]
-
-    def test_existing_roster_gets_overrides_without_force_and_is_not_rewritten(self):
-        self.roster.write_text('[teams.pi]\nharness = "pi"\nworkspace = "pi/x"\n\n[teams.pi.roles."dev"]\nmodel = "fake/big-model"\n'
-                               '# my comment\n')
-        before = self.roster.read_bytes()
+    def test_init_writes_no_compaction_key(self):
         r = self.sb.run_team("init")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertEqual(self.overrides(), {"fake/big-model": {"reserveTokens": 600000}})
-        self.assertEqual(self.roster.read_bytes(), before)
-        # fill in another role's model later and rerun: the new override is added, the first is untouched
-        self.roster.write_text(before.decode() + '\n[teams.pi.roles."luna"]\nmodel = "fake/big-model:high"\n')
-        self.sb.run_team("init")
-        self.assertEqual(self.overrides(), {"fake/big-model": {"reserveTokens": 600000}})
-        self.roster.write_text(self.roster.read_text().replace('"fake/big-model:high"', '"fake/small-model"'))
-        r = self.sb.run_team("init")
-        self.assertEqual(self.overrides(), {"fake/big-model": {"reserveTokens": 600000}})
-        self.assertIn("fake/small-model", r.stdout)
+        self.assertNotIn("compaction", json.loads(self.settings.read_text()) if self.settings.exists() else {})
+        self.assertNotIn("reserveTokens", r.stdout)
+        self.assertTrue((self.sb.repo / ".pi" / "extensions" / "team-compaction.ts").is_file())
 
-    def test_other_settings_survive_a_rewrite(self):
-        self.roster.write_text('[teams.pi]\nharness = "pi"\nworkspace = "pi/x"\n\n[teams.pi.roles."dev"]\nmodel = "fake/big-model"\n')
-        (self.sb.repo / ".pi").mkdir()
-        (self.sb.repo / ".pi" / "settings.json").write_text(json.dumps(
-            {"theme": "dark", "compaction": {"enabled": True, "modelOverrides": {"other/model": {"reserveTokens": 5}}}}))
+    def test_a_hand_set_override_survives_byte_for_byte(self):
         self.sb.run_team("init")
-        s = json.loads((self.sb.repo / ".pi" / "settings.json").read_text())
-        self.assertEqual(s["theme"], "dark")
-        self.assertTrue(s["compaction"]["enabled"])
-        self.assertEqual(s["compaction"]["modelOverrides"]["other/model"], {"reserveTokens": 5})
-        self.assertEqual(s["compaction"]["modelOverrides"]["fake/big-model"], {"reserveTokens": 600000})
+        data = json.loads(self.settings.read_text())
+        data["compaction"] = {"enabled": True, "modelOverrides": {"fake/big-model": {"reserveTokens": 970000}}}
+        text = json.dumps(data, indent=4, sort_keys=True) + "\n\n"  # deliberately not the formatting init would choose
+        self.settings.write_text(text)
+        r = self.sb.run_team("init")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.settings.read_text(), text)
+
+    def test_settings_without_compaction_are_not_reformatted(self):
+        self.sb.run_team("init")
+        data = json.loads(self.settings.read_text())
+        text = json.dumps({**data, "theme": "dark"}, indent=1) + "\n"
+        self.settings.write_text(text)
+        self.sb.run_team("init")
+        self.assertEqual(self.settings.read_text(), text)
 
 
 if __name__ == "__main__":

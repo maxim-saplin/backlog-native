@@ -3,9 +3,8 @@
  *
  * Installed by `team init` into `.pi/extensions/` (auto-discovered by interactive Pi sessions).
  *
- * - When it fires is Pi's own business: `team init` writes `compaction.modelOverrides[model].reserveTokens`
- *   so the threshold sits near 400k tokens. This extension NEVER calls `ctx.compact()`, which would abort a
- *   running turn.
+ * - When it fires is Pi's own business (or the repository's settings); this extension only changes what the
+ *   summary keeps. It NEVER calls `ctx.compact()`, which would abort a running turn.
  * - What the summary keeps: standing policy, active authority, live jobs, armed wakes, delegations and the
  *   next step. What it drops: file inventories, tool output and finished-work narration.
  * - On error, truncation, a tool call or empty output it returns nothing and Pi compacts with its own prompt.
@@ -190,7 +189,6 @@ export default function teamCompaction(pi: ExtensionAPI) {
 			summary: custom ? "custom" : "fallback",
 			fallback: custom ? null : (lastFallback ?? (event.fromExtension ? "other-extension" : "not-attempted")),
 			policy: custom ? POLICY : null,
-			strategy: null,
 		});
 		lastFallback = null;
 	});

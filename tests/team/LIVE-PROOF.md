@@ -16,7 +16,7 @@ test strings; no private content is quoted.
 
 - `team init`: real `pi install -l --approve <pkg>@<version>` for all six baseline packages, written to the repo's
   `.pi/settings.json` pinned (`npm:pi-intercom@0.19.0`, `npm:@monotykamary/pi-retry@0.11.4`, ...), plus the compaction
-  extension and `compaction.modelOverrides["github-copilot/gpt-6-luna"].reserveTokens = 600000` (1M window - 400k).
+  extension. (When this run was made, `team init` also wrote a `compaction.modelOverrides` reserve; EF #206 removed that.)
 - `team check` before trust: `[FAIL] pi project trust: the project's packages are listed only with --approve: this
   project is not trusted`, `[FAIL] pi extensions loaded`, and `[FAIL] intercom broker` (no broker yet). The packages
   show as installed and pinned, so the failure is trust, not a missing package.
@@ -117,8 +117,9 @@ NOT done: killing the user's real shared broker, and w6.
 
 ## Compaction extension v2 (EF #203)
 
-Scratch repo, isolated Pi agent dir, `github-copilot/gpt-6-luna` (1M window), real calls. `team init --no-install` wrote
-`reserveTokens: 600000`; I lowered it by hand to `970000` (threshold about 30k). Driving `pi --mode rpc` with prompts that
+Scratch repo, isolated Pi agent dir, `github-copilot/gpt-6-luna` (1M window), real calls. At the time `team init --no-install` wrote
+`reserveTokens: 600000` (no longer: EF #206 removed that, and the threshold is Pi's or the repository's own setting); I set
+`970000` by hand (threshold about 30k). Driving `pi --mode rpc` with prompts that
 read slices of a 190 KB file, Pi fired two `threshold` compactions, both through the custom prompt (`details.policy`
 `team-v1`, `fromHook` true). Log lines in `.team/compaction.jsonl`:
 

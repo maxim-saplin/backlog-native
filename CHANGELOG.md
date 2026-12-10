@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `team init` no longer writes or rewrites compaction settings: the `compaction.modelOverrides[model].reserveTokens` (context window minus 400k) override, `model_context_windows()` and the `--list-models` lookup that fed it are gone, and `.pi/settings.json` is not reformatted. The team compaction extension (v3) only changes what a summary keeps; when Pi compacts is Pi's or the repository's setting. Log lines lose the always-null `strategy` field. Repositories that relied on `team init` for overrides now keep or remove them themselves; existing overrides are left as they are. Compaction tests set `TEAM_COMPACTION_LOG` to a temp file so they never write a real log (EF #206).
+
 ## 0.1.1
 
 - `team`: a status set into Pi's editor border (`── ⠙ Auto-compacting… ──`) is no longer read as a draft, which had wrongly blocked the herdr fallback.

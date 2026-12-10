@@ -10,8 +10,6 @@ BASELINE = (
     ("npm:pi-model-sort@0.3.17", "recommended"),
     ("npm:pine-of-glass@0.18.4", "recommended"),
 )
-# Reserve so Pi's own threshold fires near 400k tokens: reserveTokens = context window - 400k.
-COMPACTION_TARGET_TOKENS = 400_000
 
 
 THINKING_LEVELS = ("off", "minimal", "low", "medium", "high", "xhigh", "max")

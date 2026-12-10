@@ -10,7 +10,7 @@
 | Must have | `npm:@monotykamary/pi-retry` | Pi's own retry is weak |
 | Recommended | `npm:pi-web-access`, `npm:pi-btw`, `npm:pi-model-sort`, `npm:pine-of-glass` | Convenience |
 
-`team check` fails when a must-have is missing and warns on a missing recommended package or an unpinned one. `pi-goal` and pi-context-compaction are not part of the baseline: the team builds goal-like behaviour from `team every`/`when`.
+`team check` fails when a must-have is missing and warns on a missing recommended package or an unpinned one. `pi-goal` is not part of the baseline: the team builds goal-like behaviour from `team every`/`when`.
 
 ## Project trust
 
@@ -26,11 +26,11 @@ Inside a Pi team, roles message each other with the intercom tool; `team send` i
 
 ## Compaction
 
-`pi/team-compaction.ts` is copied into `.pi/extensions/` by `team init`; `.team/compaction.json` records the version and hash. `team check` reports a match, an out-of-date copy, or a locally edited one; `team init --update-extension` replaces it (a new skill version means running that once). `team init` also writes `compaction.modelOverrides["<provider/model>"].reserveTokens` for each roster model, as the model's context window minus 400,000, so Pi's own threshold fires near 400k tokens. Plain `team init` on an existing roster re-writes the overrides without touching the roster, so fill in models, then rerun it; other keys in `.pi/settings.json` and overrides for models not in the roster are left alone. The extension never calls `ctx.compact()` (it would abort a running turn).
+`pi/team-compaction.ts` is copied into `.pi/extensions/` by `team init`; `.team/compaction.json` records the version and hash. `team check` reports a match, an out-of-date copy, or a locally edited one; `team init --update-extension` replaces it (a new skill version means running that once). The extension changes only *what* a Pi summary keeps. *When* Pi compacts is Pi's own setting, or the repository's: `team init` never writes `compaction` settings or rewrites `.pi/settings.json` for them. The extension never calls `ctx.compact()` (it would abort a running turn).
 
 The summary prompt keeps standing policy, active authority, live jobs, armed wakes, delegations and the next step, and drops file inventories, tool output and finished-work narration. If the summary call errors, is truncated, calls a tool or comes back empty, the extension steps aside and Pi compacts with its own prompt.
 
-Every compaction appends one JSON line to `.team/compaction.jsonl` (shared by all roles in the repo; only written when `.team/` exists): `role` (the session name), `session`, `model`, `tokensBefore`, `tokensAfterEstimate` (chars/4 over the new context's messages only, so it excludes the system prompt and tool definitions; null when unknown), `reason` (`manual`, `threshold` or `overflow`), `summary` (`custom` or `fallback`) and `fallback` (why). A failed compaction logs an `event: "compact_failed"` line. `TEAM_COMPACTION_LOG=<path>` moves the file and `TEAM_COMPACTION_LOG=off` turns it off. pi-context-compaction in `model-soft` mode (warning only, about 400k) coexists with it; an extension that also supplies summaries (pi-context-compaction in `auto-hard` or `model-hard` mode) would compete for them; Pi keeps the last one, and the log then says `fallback: other-extension`.
+Every compaction appends one JSON line to `.team/compaction.jsonl` (shared by all roles in the repo; only written when `.team/` exists): `role` (the session name), `session`, `model`, `tokensBefore`, `tokensAfterEstimate` (chars/4 over the new context's messages only, so it excludes the system prompt and tool definitions; null when unknown), `reason` (`manual`, `threshold` or `overflow`), `summary` (`custom` or `fallback`) and `fallback` (why). A failed compaction logs an `event: "compact_failed"` line. `TEAM_COMPACTION_LOG=<path>` moves the file and `TEAM_COMPACTION_LOG=off` turns it off. Another extension that also supplies summaries competes with this one; Pi keeps the last, and the log then says `fallback: other-extension`.
 
 ## Models
 

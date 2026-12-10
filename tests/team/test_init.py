@@ -38,9 +38,8 @@ class InitTests(unittest.TestCase):
             self.assertEqual(i["cwd"], str(self.sb.repo))
         settings = json.loads((self.sb.repo / ".pi" / "settings.json").read_text())
         self.assertIn("npm:pi-intercom@0.19.0", settings["packages"])
-        # ~400k compaction trigger: 1M window -> reserve 600000; a 200K model needs no override
-        overrides = settings["compaction"]["modelOverrides"]
-        self.assertEqual(overrides, {"fake/big-model": {"reserveTokens": 600000}})
+        # when Pi compacts is not the skill's business: init writes no compaction settings
+        self.assertNotIn("compaction", settings)
         # compaction extension copied and recorded
         self.assertTrue((self.sb.repo / ".pi" / "extensions" / "team-compaction.ts").is_file())
         self.assertTrue((self.sb.repo / ".team" / "compaction.json").is_file())

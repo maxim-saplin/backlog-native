@@ -1,18 +1,16 @@
 """`team init`: write the roster and repo-local setup. Never touches global Pi or Claude settings."""
 from __future__ import annotations
 
-import json
-import re
 import shutil
 import time
 from pathlib import Path
 
 from . import pi as pihost
-from .baseline import BASELINE, COMPACTION_TARGET_TOKENS, model_base, name_of
+from .baseline import BASELINE, name_of
 from .check import COMPACTION_RECORD, COMPACTION_TARGET, compaction_source, compaction_version
 from .roster import ROSTER_REL, STATE_REL, dump, load, parse
 from .state import State
-from .util import TeamError, USAGE, atomic_write, binary, read_json, run, write_json
+from .util import TeamError, USAGE, atomic_write, binary, run, write_json
 
 
 def parse_team_specs(specs: list[str], role_specs: list[tuple[int, str]], repo: Path, skip_permissions: bool = False) -> dict:
@@ -46,21 +44,6 @@ def parse_team_specs(specs: list[str], role_specs: list[tuple[int, str]], repo: 
     if skip_permissions and not any(t["harness"] == "claude" for t in teams.values()):
         raise TeamError("--skip-permissions applies to Claude roles, but no --team is a claude team.", USAGE)
     return teams
-
-
-def _context_k(value: str) -> int | None:
-    m = re.fullmatch(r"([\d.]+)([KM])", value.strip(), re.I)
-    return int(float(m.group(1)) * (1_000 if m.group(2).upper() == "K" else 1_000_000)) if m else None
-
-
-def model_context_windows() -> dict[str, int]:
-    done = run([binary("pi"), "--list-models"], timeout=30)
-    out = {}
-    for line in done.stdout.splitlines()[1:]:
-        parts = line.split()
-        if len(parts) >= 3 and (ctx := _context_k(parts[2])):
-            out[f"{parts[0]}/{parts[1]}"] = ctx
-    return out
 
 
 def init(repo: Path, teams: dict | None, *, force: bool = False, update_extension: bool = False,
@@ -102,11 +85,12 @@ def init(repo: Path, teams: dict | None, *, force: bool = False, update_extensio
             if done.returncode != 0:
                 raise TeamError(f"`pi install -l {source}` failed: {(done.stderr or done.stdout).strip()[:300]}")
             log.append(f"installed (project-local, pinned) {source}")
-        log += _compaction(repo, state, pi_roles, update_extension)
+        log += _compaction(repo, state, update_extension)
     return log
 
 
-def _compaction(repo: Path, state: State, pi_roles, update: bool) -> list[str]:
+def _compaction(repo: Path, state: State, update: bool) -> list[str]:
+    """Copy the summary-prompt extension. When Pi compacts is Pi's own setting; `team init` never touches it."""
     log = []
     target, source = repo / COMPACTION_TARGET, compaction_source()
     if not target.exists() or update:
@@ -116,26 +100,6 @@ def _compaction(repo: Path, state: State, pi_roles, update: bool) -> list[str]:
         log.append(f"copied team compaction extension v{compaction_version()} to {COMPACTION_TARGET}")
     else:
         log.append(f"kept existing {COMPACTION_TARGET} (use --update-extension to replace)")
-    windows = model_context_windows()
-    settings_path = repo / ".pi" / "settings.json"
-    settings = read_json(settings_path, {})
-    overrides = settings.setdefault("compaction", {}).setdefault("modelOverrides", {})
-    for model in sorted({model_base(r.model) for r in pi_roles if r.model}):
-        window = windows.get(model)
-        if window is None:
-            log.append(f"warning: no context window known for {model}; set compaction.modelOverrides manually")
-        elif window <= COMPACTION_TARGET_TOKENS:
-            log.append(f"{model}: context {window} is within the {COMPACTION_TARGET_TOKENS} target; no override needed")
-        else:
-            overrides[model] = {"reserveTokens": window - COMPACTION_TARGET_TOKENS}
-            log.append(f"{model}: reserveTokens {window - COMPACTION_TARGET_TOKENS} (compacts near {COMPACTION_TARGET_TOKENS})")
-    if not overrides:
-        settings["compaction"].pop("modelOverrides")
-        if not settings["compaction"]:
-            settings.pop("compaction")
-    if settings:
-        settings_path.parent.mkdir(parents=True, exist_ok=True)
-        atomic_write(settings_path, json.dumps(settings, indent=2) + "\n")
     return log
 
 
