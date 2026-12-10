@@ -80,9 +80,13 @@ def run_checks(repo: Path, roster: Roster | None = None, herdr: Herdr | None = N
         add(OK if done.returncode == 0 else FAIL, "claude", done.stdout.strip() or "not found",
             "" if done.returncode == 0 else "Install Claude Code and make `claude` available on PATH.")
 
-    pi_teams = [t for t in roster.teams.values() if t.harness == "pi"]
-    if pi_teams:
-        _check_pi(repo, roster, state, add)
+    groups: dict[str, list] = {}
+    for team in roster.teams.values():
+        if team.harness == "pi":
+            groups.setdefault(team.agent_dir, []).append(team)
+    for agent_dir, teams in groups.items():
+        with pihost.using_agent_dir(repo, agent_dir):
+            _check_pi(repo, teams, state, add)
 
     skipped = [r.qualified for r in roster.roles() if r.permissions == "skip"]
     if skipped:
@@ -96,7 +100,7 @@ def run_checks(repo: Path, roster: Roster | None = None, herdr: Herdr | None = N
     return items
 
 
-def _check_pi(repo: Path, roster: Roster, state: State, add) -> None:
+def _check_pi(repo: Path, teams: list, state: State, add) -> None:
     alive, detail = pihost.broker_status()
     add(OK if alive else FAIL, "intercom broker", detail,
         "" if alive else "Start any Pi session with pi-intercom loaded (it spawns the broker); team never restarts a broker.")
@@ -147,7 +151,7 @@ def _check_pi(repo: Path, roster: Roster, state: State, add) -> None:
 
     # Models
     models = pihost.listed_models()
-    wanted = sorted({r.model for t in roster.teams.values() if t.harness == "pi" for r in t.roles if r.model})
+    wanted = sorted({r.model for t in teams for r in t.roles if r.model})
     if models is None:
         add(WARN, "pi models", "could not run `pi --list-models`", "Check `pi --list-models`.")
     else:
@@ -173,11 +177,11 @@ def _check_pi(repo: Path, roster: Roster, state: State, add) -> None:
 
     # Name clash with another repository's live team (names are host-wide)
     if alive:
-        sessions, err = pihost.intercom_sessions()
+        sessions, err = pihost.intercom_sessions(repo)
         if sessions is None:
             add(WARN, "intercom names", f"could not list sessions: {err}")
         else:
-            mine_names = {r.qualified for t in pi_teams_of(roster) for r in t.roles}
+            mine_names = {r.qualified for t in teams for r in t.roles}
             clash = [s for s in sessions if s.get("name") in mine_names and Path(s.get("cwd", "")).resolve() != repo]
             if clash:
                 add(FAIL, "intercom names", "; ".join(f"{s['name']} is live in {s.get('cwd')}" for s in clash),

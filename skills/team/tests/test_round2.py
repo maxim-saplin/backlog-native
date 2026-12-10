@@ -128,3 +128,69 @@ class OpenQuestion(Base):
     def test_pi_roles_are_not_screen_scanned(self):
         self.ask("pi-luna")
         self.assertEqual(self.send("pi/luna", "hi").returncode, 0)
+
+
+class AgentDir(Base):
+    def test_team_agent_dir_becomes_pi_agent_dir_arg(self):
+        self.sb.write_roster('[teams.p]\nharness="pi"\nworkspace="w"\nagent_dir=".pi-agent"\n[teams.p.roles.x]\nmodel="fake/small-model"\n')
+        self.assertEqual(self.sb.run_team("up", "p", "--no-check").returncode, 0)
+        args = self.sb.herdr()["agents"][0]["args"]
+        self.assertEqual(args[args.index("--agent-dir") + 1], str(self.sb.repo / ".pi-agent"))
+
+    def test_agent_dir_rejected_on_claude_team(self):
+        from teamlib.roster import parse
+        from teamlib.util import TeamError
+        with self.assertRaises(TeamError):
+            parse('[teams.c]\nharness="claude"\nworkspace="w"\nagent_dir="x"\n[teams.c.roles.r]\n', self.sb.repo)
+
+
+class IntercomCliPath(Base):
+    def test_project_local_install_is_preferred(self):
+        from teamlib.pi import intercom_cli
+        local = self.sb.repo / ".pi" / "npm" / "node_modules" / "pi-intercom" / "cli.mjs"
+        local.parent.mkdir(parents=True)
+        local.write_text("")
+        env = {k: v for k, v in self.sb.env.items() if k != "TEAM_INTERCOM_CLI"}
+        with patch.dict(os.environ, env, clear=True):
+            self.assertEqual(intercom_cli(self.sb.repo), local)
+            self.assertEqual(intercom_cli(None), self.sb.agent_dir / "npm" / "node_modules" / "pi-intercom" / "cli.mjs")
+
+
+class TeamBrokerAndStartup(Base):
+    def test_intercom_calls_use_the_teams_own_agent_dir(self):
+        self.sb.write_roster('[teams.p]\nharness="pi"\nworkspace="w"\nagent_dir="own-agent"\n[teams.p.roles.x]\nmodel="fake/small-model"\n')
+        self.assertEqual(self.sb.run_team("up", "p", "--no-check").returncode, 0)
+        # the caller's env names a different (e.g. the real) agent dir; the team's roster must win
+        r = self.sb.run_team("send", "p/x", "hi", env={"PI_CODING_AGENT_DIR": "/the/real/agent"})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.intercom()[0]["agent_dir"], str(self.sb.repo / "own-agent"))
+
+    def test_first_run_prompt_at_startup_gives_a_clear_message(self):
+        r = self.sb.run_team("up", "claude", "--no-check", env={"FAKE_START_BLOCKED": "1"})
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("first-run prompt", r.stderr)
+        self.assertIn("run `team up` again", r.stderr)
+
+
+class CronLineLimits(Base):
+    def setUp(self):
+        super().setUp()
+        self.assertEqual(self.sb.run_team("up", "--all", "--no-check").returncode, 0)
+
+    def test_crontab_line_stays_short_however_long_the_environment(self):
+        long_path = ":".join(["/very/long/path/segment/number/%d" % i for i in range(200)]) + ":" + self.sb.env["PATH"]
+        r = self.sb.run_team("every", "5m", "claude/qa", "x", env={"PATH": long_path})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        for line in self.sb.crontab().splitlines():
+            self.assertLess(len(line), 400)  # real cron rejects lines over ~1000 characters
+
+    def test_missing_or_edited_launcher_is_flagged(self):
+        wid = self.arm("every", "5m", "claude/qa", "x")
+        script = self.sb.repo / ".team" / "wakes" / f"{wid}.sh"
+        self.assertTrue(script.exists())
+        script.write_text(script.read_text() + "# edited\n")
+        self.assertIn("launcher script", self.sb.run_team("wakes").stdout)
+        script.unlink()
+        self.assertIn("missing or was edited", self.sb.run_team("wakes").stdout)
+        self.sb.run_team("cancel", wid)
+        self.assertNotIn(wid, self.sb.crontab())

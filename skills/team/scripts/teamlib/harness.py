@@ -49,6 +49,8 @@ class PiHarness(Harness):
 
     def start_args(self, role, session, repo, fresh_id):
         args = ["--name", role.qualified]
+        if role.agent_dir:
+            args += ["--agent-dir", str((repo / role.agent_dir).resolve())]
         if role.model:
             args += ["--model", role.model]
         if role.effort:

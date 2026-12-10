@@ -69,7 +69,14 @@ def start_role(herdr: Herdr, state: State, repo: Path, workspace_id: str, role: 
     harness = harness_for(role)
     args, session = harness.start_args(role, state.sessions().get(role.qualified, {}), repo, new_session_id())
     state.save_session(role.qualified, session)
-    herdr.start_agent(role.agent_name, harness.herdr_kind, pane_id, args)
+    try:
+        herdr.start_agent(role.agent_name, harness.herdr_kind, pane_id, args)
+    except TeamError as exc:
+        if "blocked during startup" in str(exc):
+            raise TeamError(f"{role.qualified} stopped at a first-run prompt in pane {pane_id} (tab {role.qualified!r}). "
+                            "Answer it there (Claude: folder trust; Pi: project trust), then run `team up` again; "
+                            "the pane and its session are kept.") from exc
+        raise
     return f"started in {tab_id}" + (" (resumed)" if "--resume" in args or "--session" in args else "")
 
 

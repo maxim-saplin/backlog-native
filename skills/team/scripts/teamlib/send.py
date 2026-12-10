@@ -172,9 +172,10 @@ def _prove(herdr: Herdr, role: Role, probe: SessionProbe, before: tuple, timeout
         time.sleep(0.25)
 
 
-def _intercom_send(role: Role, wire: str) -> tuple[bool, str]:
-    done = run([binary("node"), str(pihost.intercom_cli()), "send", "--to", role.qualified,
-                "--name", CLI_NAME, "--text", wire, "--json"], timeout=30)
+def _intercom_send(repo: Path, role: Role, wire: str) -> tuple[bool, str]:
+    with pihost.using_agent_dir(repo, role.agent_dir):  # the team's own broker, not whichever one the caller's env names
+        done = run([binary("node"), str(pihost.intercom_cli(repo)), "send", "--to", role.qualified,
+                    "--name", CLI_NAME, "--text", wire, "--json"], timeout=30)
     return done.returncode == 0, (done.stderr or done.stdout).strip()[:300]
 
 
@@ -246,7 +247,7 @@ def _deliver(roster, state, herdr, role, sender, msg_id, text, alert_on_fail, al
     for attempt in range(PRIMARY_ATTEMPTS):
         route = "intercom" if role.harness == "pi" else "herdr-prompt"
         if role.harness == "pi":
-            accepted, last_error = _intercom_send(role, wire)
+            accepted, last_error = _intercom_send(state.repo, role, wire)
         else:
             accepted, last_error = _prompt(herdr, role.agent_name, wire)
         if accepted:

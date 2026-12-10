@@ -69,6 +69,8 @@ if a[:2] == ["agent", "get"]:
     m = [x for x in d["agents"] if x["name"] == a[2] or x["pane_id"] == a[2]]
     if not m: err("agent_not_found")
     out({"agent": m[0], "type": "agent_info"})
+if a[:2] == ["agent", "start"] and os.environ.get("FAKE_START_BLOCKED"):
+    err('{"error":{"code":"agent_not_ready","message":"agent x is blocked during startup and is not ready for prompts"}}')
 if a[:2] == ["agent", "start"]:
     name, kind, pane = a[2], opt("--kind"), opt("--pane")
     rest = a[a.index("--") + 1:]
@@ -186,7 +188,7 @@ if a[0] == "list":
     print(json.dumps({"ok": True, "sessions": sessions})); sys.exit(0)
 if a[0] == "send":
     mode = os.environ.get("FAKE_INTERCOM_MODE", "deliver")
-    with open(st / "intercom.log", "a") as h: h.write(json.dumps({"to": opt("--to"), "text": opt("--text")}) + "\n")
+    with open(st / "intercom.log", "a") as h: h.write(json.dumps({"to": opt("--to"), "text": opt("--text"), "agent_dir": os.environ.get("PI_CODING_AGENT_DIR")}) + "\n")
     names = [s["name"] for s in (json.loads((st / "intercom-sessions.json").read_text()) if (st / "intercom-sessions.json").exists() else [])] + [opt("--name")]
     if names.count(opt("--to")) > 1: print("E_AMBIGUOUS_TARGET: more than one session is named " + opt("--to"), file=sys.stderr); sys.exit(1)
     with open(st / "intercom-names.log", "a") as h: h.write(opt("--name") + "\n")

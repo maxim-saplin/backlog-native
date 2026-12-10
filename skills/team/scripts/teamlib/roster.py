@@ -24,6 +24,7 @@ class Role:
     model: str = ""
     effort: str = ""
     prompt: str = ""
+    agent_dir: str = ""  # Pi only: a separate Pi config dir (own settings, auth, trust and intercom broker)
     permissions: str = ""  # "skip" => Claude --dangerously-skip-permissions; empty = harness default
 
     @property
@@ -41,6 +42,7 @@ class Team:
     name: str
     harness: str
     workspace: str
+    agent_dir: str = ""
     roles: list[Role] = field(default_factory=list)
 
 
@@ -122,7 +124,10 @@ def parse(text: str, repo: Path, label: str = "roster") -> Roster:
         if harness not in HARNESSES:
             raise TeamError(f"Team {name!r}: harness must be one of {', '.join(HARNESSES)}, got {harness!r}.", USAGE)
         workspace = body.get("workspace") or f"{name}/{repo.name}"
-        team = Team(name, harness, workspace)
+        agent_dir = str(body.get("agent_dir", ""))
+        if agent_dir and harness != "pi":
+            raise TeamError(f"Team {name!r}: agent_dir only applies to Pi teams.", USAGE)
+        team = Team(name, harness, workspace, agent_dir)
         roles = body.get("roles")
         if not isinstance(roles, dict) or not roles:
             raise TeamError(f"Team {name!r} has no roles ([teams.{name}.roles.<role>]).", USAGE)
@@ -133,7 +138,7 @@ def parse(text: str, repo: Path, label: str = "roster") -> Roster:
                 raise TeamError(f"Role {name}/{role_name} must be a table.", USAGE)
             team.roles.append(Role(name, role_name, harness, workspace, str(spec.get("model", "")),
                                    str(spec.get("effort", "")), str(spec.get("prompt", "")),
-                                   _permissions(name, role_name, spec, harness)))
+                                   permissions=_permissions(name, role_name, spec, harness), agent_dir=agent_dir))
         teams[name] = team
     slugs: dict[str, str] = {}
     for team in teams.values():
@@ -154,7 +159,10 @@ def dump(teams: dict[str, dict]) -> str:
         return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
     lines = ["# Agent team roster. Edit freely; run `team check` afterwards.", ""]
     for name, team in teams.items():
-        lines += [f"[teams.{name}]", f"harness = {q(team['harness'])}", f"workspace = {q(team['workspace'])}", ""]
+        lines += [f"[teams.{name}]", f"harness = {q(team['harness'])}", f"workspace = {q(team['workspace'])}"]
+        if team.get("agent_dir"):
+            lines.append(f"agent_dir = {q(team['agent_dir'])}")
+        lines.append("")
         for role, spec in team["roles"].items():
             lines.append(f"[teams.{name}.roles.{q(role)}]")
             for key in ("model", "effort", "prompt", "permissions"):

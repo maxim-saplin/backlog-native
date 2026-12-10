@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import socket
+from contextlib import contextmanager
 from pathlib import Path
 
 from .baseline import name_of
@@ -16,9 +17,34 @@ def agent_dir() -> Path:
     return Path(configured).expanduser() if configured else Path.home() / ".pi" / "agent"
 
 
-def intercom_cli() -> Path:
+@contextmanager
+def using_agent_dir(repo: Path, rel: str):
+    """Point Pi and the intercom CLI at a team's own Pi config dir (its own broker) for the duration."""
+    if not rel:
+        yield
+        return
+    old = os.environ.get("PI_CODING_AGENT_DIR")
+    os.environ["PI_CODING_AGENT_DIR"] = str((repo / rel).resolve())
+    try:
+        yield
+    finally:
+        if old is None:
+            os.environ.pop("PI_CODING_AGENT_DIR", None)
+        else:
+            os.environ["PI_CODING_AGENT_DIR"] = old
+
+
+def intercom_cli(repo: Path | None = None) -> Path:
+    """The pi-intercom CLI: a project-local install (`pi install -l`, what the baseline uses) wins over the user's."""
     override = os.environ.get("TEAM_INTERCOM_CLI")
-    return Path(override) if override else agent_dir() / "npm" / "node_modules" / "pi-intercom" / "cli.mjs"
+    if override:
+        return Path(override)
+    user = agent_dir() / "npm" / "node_modules" / "pi-intercom" / "cli.mjs"
+    if repo is not None:
+        local = repo / ".pi" / "npm" / "node_modules" / "pi-intercom" / "cli.mjs"
+        if local.is_file():
+            return local
+    return user
 
 
 def configured_packages(repo: Path, approve: bool = False) -> tuple[dict[str, str], dict[str, str], str | None]:
@@ -132,8 +158,8 @@ def broker_status() -> tuple[bool, str]:
     return True, f"pid {pid}, socket accepts connections"
 
 
-def intercom_sessions() -> tuple[list[dict] | None, str | None]:
-    done = run([binary("node"), str(intercom_cli()), "list", "--json"], timeout=20)
+def intercom_sessions(repo: Path | None = None) -> tuple[list[dict] | None, str | None]:
+    done = run([binary("node"), str(intercom_cli(repo)), "list", "--json"], timeout=20)
     if done.returncode != 0:
         return None, (done.stderr or done.stdout).strip()[:200] or f"exit {done.returncode}"
     try:
