@@ -6,6 +6,8 @@
 
 - `team`: a status set into Pi's editor border (`── ⠙ Auto-compacting… ──`) is no longer read as a draft, which had wrongly blocked the herdr fallback.
 
+## 0.1.0
+
 - `team`: inside a team, roles use their harness's own messaging (Claude `SendMessage`, Pi's intercom tool); `team send` refuses same-team targets and is for other teams and wakes. herdr typing never goes over a draft: a send exits 6 (deferred) while the target's input box holds text, wakes retry on the next tick, and a lasting draft alerts once.
 - Trim `grill-me`, `to-issues`, `tdd` and `orchestrate-issues` (2,595 → 1,298 words) to generic practice: no `STATUS.md` or team rules (they point to `team`; the brief lifecycle lives in `operator-briefing.md`) and no single-incident procedures. `docs/SKILL-TRIM-DISPOSITION.md` lists where every removed rule went. Add `tests/test_skill_size.py` (word ceilings per skill, `team` at 800), the README admission rule, and a minimal root `plugin.json` (name, version).
 
