@@ -13,6 +13,8 @@ CLAUDE_DRAFT = "reply\n────────────\n❯ I was typing th
 CLAUDE_MULTILINE = "reply\n────────────\n❯ \n  second line of a draft\n────────────\n  footer\n"
 CLAUDE_PLACEHOLDER = 'reply\n────────────\n❯ Try "fix the failing test"\n────────────\n  footer\n'
 PI_EMPTY = "output\n────────────\n\n────────────\n~/repo (main) • pi/luna\n"
+PI_STATUS_BORDER = ("output\n────────────\n Update Available\n────────────\n\n"
+                    "── ⠙ Auto-compacting... (escape to cancel) ──────────\n\n────────────\n~/repo (main) • pi/r&d\n")
 PI_DRAFT = "output\n────────────\nhalf a thought\n────────────\n~/repo (main) • pi/luna\n"
 
 
@@ -25,6 +27,7 @@ class DraftDetection(unittest.TestCase):
         self.assertFalse(has_draft(CLAUDE_PLACEHOLDER, "claude"))
         self.assertFalse(has_draft(PI_EMPTY, "pi"))
         self.assertTrue(has_draft(PI_DRAFT, "pi"))
+        self.assertFalse(has_draft(PI_STATUS_BORDER, "pi"))  # live 10 Dec: a status in the border is not a draft
         self.assertFalse(has_draft("", "claude"))
 
 

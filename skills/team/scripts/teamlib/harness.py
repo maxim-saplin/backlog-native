@@ -28,8 +28,12 @@ CLAUDE_PLACEHOLDER = re.compile(r'^Try "')
 
 
 def _is_rule(line: str) -> bool:
+    """A box border: a run of rule characters, or a border with a title or status set into it
+    (Pi draws `── ⠙ Auto-compacting... ──────` as the editor's top border)."""
     s = line.strip()
-    return len(s) >= 3 and set(s) <= RULE_CHARS
+    if len(s) >= 3 and set(s) <= RULE_CHARS:
+        return True
+    return len(s) >= 6 and s[:2] in ("──", "━━") and s[-2:] in ("──", "━━")
 
 
 def _blank(line: str) -> bool:
