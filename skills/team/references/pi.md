@@ -26,7 +26,11 @@ Names are host-wide, which is why roles are qualified and why `team check` fails
 
 ## Compaction
 
-`pi/team-compaction.ts` is copied into `.pi/extensions/` by `team init`; `.team/compaction.json` records the version and hash. `team check` reports a match, an out-of-date copy, or a locally edited one; `team init --update-extension` replaces it. `team init` also writes `compaction.modelOverrides["<provider/model>"].reserveTokens` for each roster model, as the model's context window minus 400,000, so Pi's own threshold fires near 400k tokens. The extension never calls `ctx.compact()`.
+`pi/team-compaction.ts` is copied into `.pi/extensions/` by `team init`; `.team/compaction.json` records the version and hash. `team check` reports a match, an out-of-date copy, or a locally edited one; `team init --update-extension` replaces it (a new skill version means running that once). `team init` also writes `compaction.modelOverrides["<provider/model>"].reserveTokens` for each roster model, as the model's context window minus 400,000, so Pi's own threshold fires near 400k tokens. Plain `team init` on an existing roster re-writes the overrides without touching the roster, so fill in models, then rerun it; other keys in `.pi/settings.json` and overrides for models not in the roster are left alone. The extension never calls `ctx.compact()` (it would abort a running turn).
+
+The summary prompt keeps standing policy, active authority, live jobs, armed wakes, delegations and the next step, and drops file inventories, tool output and finished-work narration. If the summary call errors, is truncated, calls a tool or comes back empty, the extension steps aside and Pi compacts with its own prompt.
+
+Every compaction appends one JSON line to `.team/compaction.jsonl` (shared by all roles in the repo; only written when `.team/` exists): `role` (the session name), `session`, `model`, `tokensBefore`, `tokensAfterEstimate` (chars/4 over the new context, or null), `reason` (`manual`, `threshold` or `overflow`), `summary` (`custom` or `fallback`) and `fallback` (why). A failed compaction logs an `event: "compact_failed"` line. `TEAM_COMPACTION_LOG=<path>` moves the file and `TEAM_COMPACTION_LOG=off` turns it off. pi-context-compaction in `model-soft` mode (warning only, about 400k) coexists with it; an extension that also supplies summaries would compete for them.
 
 ## Models
 

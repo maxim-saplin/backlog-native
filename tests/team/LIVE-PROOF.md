@@ -115,6 +115,23 @@ NOT done: killing the user's real shared broker, and w6.
 4. `team up` now says what to do when a role stops at a first-run prompt (Claude folder trust, Pi project trust).
 5. A delivery that had to fall back to the herdr prompt now raises a `rerouted` alert, so a degraded broker is reported, not only repaired quietly.
 
+## Compaction extension v2 (EF #203)
+
+Scratch repo, isolated Pi agent dir, `github-copilot/gpt-6-luna` (1M window), real calls. `team init --no-install` wrote
+`reserveTokens: 600000`; I lowered it by hand to `970000` (threshold about 30k). Driving `pi --mode rpc` with prompts that
+read slices of a 190 KB file, Pi fired two `threshold` compactions, both through the custom prompt (`details.policy`
+`team-v1`, `fromHook` true). Log lines in `.team/compaction.jsonl`:
+
+```
+{"event":"compact","role":"pi/proof","model":"github-copilot/gpt-6-luna","tokensBefore":36376,"tokensAfterEstimate":13463,"reason":"threshold","summary":"custom","fallback":null,"policy":"team-v1"}
+{"event":"compact","role":"pi/proof","model":"github-copilot/gpt-6-luna","tokensBefore":35086,"tokensAfterEstimate":13511,"reason":"threshold","summary":"custom","fallback":null,"policy":"team-v1"}
+```
+
+The summary used the new layout (Live State, Standing Policy and Active Authority, Key Decisions, Finished) and carried the
+repository's standing rules; no file inventories. Fallbacks are proven offline only (stubbed model). A 503 from the
+provider mid-run was retried by Pi's own retry and did not affect compaction. Note: the second compaction came right after
+the first because a 30k threshold with 20k kept-recent leaves little headroom; real 400k thresholds do not behave that way.
+
 ## Cleanup
 
 Closed the scratch herdr workspaces (`tst-trust`, `tstpi/live`, `tstclaude/live`); w1, w6 and w8 were not touched.

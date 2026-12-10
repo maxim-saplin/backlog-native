@@ -1,184 +1,208 @@
 /**
- * Lifetime-scoped compaction for Eval Foundry's persistent Pi sessions.
+ * Team compaction for persistent Pi roles: a purpose-fit summary prompt and an optional per-role log.
  *
- * Auto-discovered from `.pi/extensions/` in interactive and Herdr team sessions
- * (`pi/r&d`, `pi/dev`, `pi/researcher`, `pi/luna`, `pi/haiku`, `pi/qa`, `pi/oracle`).
- * Evaluation runs remain isolated (`pi_operator.py` passes `--no-extensions`,
- * and Subject Pi runs inside task containers with an isolated config dir).
+ * Installed by `team init` into `.pi/extensions/` (auto-discovered by interactive Pi sessions).
  *
- * Unlike Pi's stock `UPDATE_SUMMARIZATION_PROMPT` ("PRESERVE all existing
- * information from the previous summary" + cumulative `<read-files>` /
- * `<modified-files>` inventories), this hook treats each compaction as a
- * lifetime-scoped reconciliation pass so multi-week sessions stay compact
- * without dropping active authority or safety constraints.
+ * - When it fires is Pi's own business: `team init` writes `compaction.modelOverrides[model].reserveTokens`
+ *   so the threshold sits near 400k tokens. This extension NEVER calls `ctx.compact()`, which would abort a
+ *   running turn.
+ * - What the summary keeps: standing policy, active authority, live jobs, armed wakes, delegations and the
+ *   next step. What it drops: file inventories, tool output and finished-work narration.
+ * - On error, truncation, a tool call or empty output it returns nothing and Pi compacts with its own prompt.
+ * - Log: one JSON line per compaction in a shared file (see `logPath`). Off when there is no `.team/`
+ *   directory; `TEAM_COMPACTION_LOG=<path>` overrides the location and `TEAM_COMPACTION_LOG=off` disables it.
  */
 
+import { appendFileSync, existsSync, mkdirSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { uuidv7 } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, SessionBeforeCompactEvent } from "@earendil-works/pi-coding-agent";
-import { convertToLlm, serializeConversation } from "@earendil-works/pi-coding-agent";
+import { convertToLlm, estimateTokens, serializeConversation } from "@earendil-works/pi-coding-agent";
 
-export const LIFETIME_SYSTEM_PROMPT = `You are a working-memory compaction assistant for long-lived engineering and evaluation sessions.
-Read the serialized conversation (and any <previous-summary>) and write a clean, reconciled working-memory checkpoint.
+export const POLICY = "team-v1";
 
-Do NOT continue the conversation. Do NOT answer questions in the conversation. Do NOT call tools. Output ONLY the structured markdown checkpoint.`;
+export const SYSTEM_PROMPT = `You are a working-memory compaction assistant for a long-lived team role.
+Read the serialized conversation (and any <previous-summary>) and write a clean, reconciled working-memory checkpoint that lets the role continue exactly where it is.
 
-export const LIFETIME_COMPACTION_INSTRUCTIONS = `Scope working memory by lifetime. Compaction is live working memory, NOT a permanent history ledger:
+Do NOT continue the conversation. Do NOT answer questions in it. Do NOT call tools. Output ONLY the markdown checkpoint.`;
 
-1. **Standing policy (preserve verbatim):** Keep applicable safety, privacy, credential, Git/index coordination, and operating constraints exact. Never meet a size target by dropping an applicable safety or authority rule.
-2. **Active authority (preserve verbatim, expire when closed):** Keep currently active permissions, budget anchors/ceilings/thresholds, frozen run conditions, and protected-work bindings verbatim with explicit scope and expiry. Once an operation or spending window is completed/closed, replace its full block with a one-line closed note stating it does NOT authorize new work or model calls.
-3. **Live state (reconcile in place):** Lead with current identity/state, active jobs/PIDs/guard or wake-timer owner files, live peer delegations (e.g. pi/dev, pi/researcher, pi/luna, pi/qa, pi/oracle), blockers/unknowns, and the immediate next action with its evidence gates. Replace superseded status instead of stacking chronological updates.
-4. **Actionable paths only:** Keep paths currently being edited, inspected next, or gating delivery. Omit historical file-read/edit inventories; do NOT emit <read-files> or <modified-files> blocks.
-5. **Completed history (one-line decay):** Collapse every finished issue, campaign, or resolved investigation—including multi-bullet items inherited from <previous-summary>—to at most ONE line: \`- [x] <ID/topic>: <outcome + key limitation> (\`<commit or evidence path>\`)\`. Omit resolved troubleshooting chatter whose records already live in git or docs/evidence/.
+export const INSTRUCTIONS = `Write working memory, not a history. Keep only what the role needs to carry on; everything else is in git, files or the team's records.
 
-Use this EXACT section layout:
+KEEP:
+1. **Standing policy and rules** (verbatim): safety, privacy, credential, Git/index and operating constraints that still apply. Never meet a size target by dropping an applicable rule.
+2. **Active authority** (verbatim, with scope and expiry): permissions, budgets, ceilings, frozen conditions and approvals currently in force, and who gave them. When one is finished or closed, replace its block with one line saying it is closed and authorizes nothing new.
+3. **Live jobs**: running or pending jobs, processes, branches, deployments or reviews, each with its id, owner and how to check it.
+4. **Armed wakes and timers**: every wake or timer armed for this role (ids from \`team wakes\`, what it does, when), and whether it must be re-armed.
+5. **Delegations**: what was asked of whom, when, and what is still owed back. Who is waiting on this role, and for what.
+6. **Next step**: the immediate next action, what gates it, and open blockers or questions.
+
+DROP:
+- File inventories, read/edited file lists, directory listings and \`<read-files>\` / \`<modified-files>\` blocks. Keep a path only if it is being edited next or gates delivery.
+- Tool output, logs, diffs, stack traces and command transcripts. Keep a conclusion, not its evidence.
+- Narration of finished work and resolved troubleshooting. Collapse each finished item to at most one line: \`- [x] <topic>: <outcome and key limitation> (<commit or path>)\`.
+- Anything superseded by a newer instruction or fact: replace it, do not stack updates.
+
+Use this EXACT layout:
 
 ## Live State
-- **Status**: [Idle / active task / running job, with latest known UTC timestamp if present]
-- **Active delegations & timers**: [Pending peer handoffs, active guard/wake owner files, or "none"]
-- **Next action & gates**: [Immediate next step and what gates it, or "awaiting user direction"]
-- **Open blockers / unknowns**: [Unresolved issues or "(none)"]
+- **Status**: [idle / working on X / waiting for Y]
+- **Live jobs**: [id, owner, how to check, or "none"]
+- **Armed wakes**: [id, what, when, or "none"]
+- **Delegations**: [asked of whom, what is owed back, or "none"]
+- **Next step**: [the next action and what gates it]
+- **Open blockers and questions**: [or "none"]
 
-## Standing Policy & Active Authority
-- [Applicable standing safety/operating rules]
-- [Verbatim active authority/budget/frozen-condition bindings, OR explicit one-line note that prior authority is closed]
-
-## Actionable Paths
-- [Only files/directories needed for active or next work, or "(none)"]
+## Standing Policy and Active Authority
+- [verbatim rules and bindings; closed authority as one line]
 
 ## Key Decisions
-- **[Still-governing decision]**: [Brief rationale — drop decisions superseded by newer ones]
+- **[still-governing decision]**: [one-line reason]
 
-## Completed History (Pointers Only)
-- [x] [One line per relevant completed item: outcome + limitation + commit/path]`;
+## Finished (pointers only)
+- [x] [one line per item]`;
 
-export const SPLIT_TURN_PREFIX_NOTE = `Note: The active turn exceeded the recent-message budget and was split.
-<turn-prefix> contains the earlier part of the ongoing turn; later messages of this turn remain verbatim after your summary.
-Ensure **Live State** and **Actionable Paths** capture what the ongoing turn was asked to do and what it already completed in <turn-prefix>, without inventing outcomes from the unseen tail.`;
+export const SPLIT_TURN_NOTE = `Note: the active turn exceeded the recent-message budget and was split.
+<turn-prefix> holds the earlier part of the ongoing turn; later messages of the turn stay verbatim after your summary.
+Make **Live State** say what the ongoing turn was asked to do and what it already completed in <turn-prefix>, without inventing outcomes from the unseen tail.`;
 
 export function buildCompactionPrompt(event: Pick<SessionBeforeCompactEvent, "preparation" | "customInstructions">): string | undefined {
 	const { messagesToSummarize, turnPrefixMessages, isSplitTurn, previousSummary } = event.preparation;
 	const historyText = messagesToSummarize.length > 0 ? serializeConversation(convertToLlm(messagesToSummarize)) : "";
 	const prefixText = isSplitTurn && turnPrefixMessages.length > 0 ? serializeConversation(convertToLlm(turnPrefixMessages)) : "";
-
-	if (!historyText && !prefixText) {
-		return undefined;
-	}
+	if (!historyText && !prefixText) return undefined;
 
 	const parts: string[] = [];
-	if (previousSummary?.trim()) {
-		parts.push(`<previous-summary>\n${previousSummary.trim()}\n</previous-summary>`);
-	}
-	if (historyText) {
-		parts.push(`<conversation>\n${historyText}\n</conversation>`);
-	}
-	if (prefixText) {
-		parts.push(`<turn-prefix>\n${prefixText}\n</turn-prefix>`);
-	}
-
-	parts.push(LIFETIME_COMPACTION_INSTRUCTIONS);
-	if (prefixText) {
-		parts.push(SPLIT_TURN_PREFIX_NOTE);
-	}
-	if (event.customInstructions?.trim()) {
-		parts.push(`Additional user focus for this compaction:\n${event.customInstructions.trim()}`);
-	}
-
+	if (previousSummary?.trim()) parts.push(`<previous-summary>\n${previousSummary.trim()}\n</previous-summary>`);
+	if (historyText) parts.push(`<conversation>\n${historyText}\n</conversation>`);
+	if (prefixText) parts.push(`<turn-prefix>\n${prefixText}\n</turn-prefix>`);
+	parts.push(INSTRUCTIONS);
+	if (prefixText) parts.push(SPLIT_TURN_NOTE);
+	if (event.customInstructions?.trim()) parts.push(`Additional focus for this compaction:\n${event.customInstructions.trim()}`);
 	return parts.join("\n\n");
 }
 
-export default function lifetimeCompaction(pi: ExtensionAPI) {
+/** Where the shared log goes, or undefined when logging is off. */
+export function logPath(cwd: string, env: Record<string, string | undefined> = process.env): string | undefined {
+	const configured = env.TEAM_COMPACTION_LOG?.trim();
+	if (configured === "off") return undefined;
+	if (configured) return configured;
+	return existsSync(join(cwd, ".team")) ? join(cwd, ".team", "compaction.jsonl") : undefined;
+}
+
+export function writeLog(path: string | undefined, line: Record<string, unknown>): void {
+	if (!path) return;
+	try {
+		mkdirSync(dirname(path), { recursive: true });
+		appendFileSync(path, `${JSON.stringify(line)}\n`, { flag: "a" });
+	} catch {
+		// The log is optional: a full disk or a read-only folder must never break compaction.
+	}
+}
+
+/** Why the custom summary was not used; set by session_before_compact, read by session_compact. */
+let lastFallback: string | null = null;
+
+export default function teamCompaction(pi: ExtensionAPI) {
+	const fallback = (why: string) => {
+		lastFallback = why;
+		return undefined;
+	};
+
 	pi.on("session_before_compact", async (event, ctx) => {
+		lastFallback = null;
 		const model = ctx.model;
-		if (!model) {
-			return;
-		}
-
+		if (!model) return fallback("no-model");
 		const promptText = buildCompactionPrompt(event);
-		if (!promptText) {
-			return;
-		}
-
+		if (!promptText) return fallback("nothing-to-summarize");
 		const { preparation, signal } = event;
 		const { firstKeptEntryId, tokensBefore } = preparation;
-		if (!firstKeptEntryId) {
-			return;
-		}
+		if (!firstKeptEntryId) return fallback("no-first-kept-entry");
 
-		const thinkingLevel = ctx.thinkingLevel;
-		const reasoning = model.reasoning && thinkingLevel && thinkingLevel !== "off" ? thinkingLevel : undefined;
-
+		const level = ctx.thinkingLevel;
+		const reasoning = model.reasoning && level && level !== "off" ? level : undefined;
 		try {
-			const response = await ctx.modelRegistry.streamSimple(
-				model,
-				{
-					systemPrompt: LIFETIME_SYSTEM_PROMPT,
-					messages: [
-						{
-							role: "user",
-							content: [{ type: "text", text: promptText }],
-							timestamp: Date.now(),
-						},
-					],
-				},
-				{
-					...(model.maxTokens > 0 ? { maxTokens: model.maxTokens } : {}),
-					...(reasoning ? { reasoning } : {}),
-					signal,
-					cacheRetention: "none",
-					sessionId: uuidv7(),
-				},
-			).result();
+			const response = await ctx.modelRegistry
+				.streamSimple(
+					model,
+					{
+						systemPrompt: SYSTEM_PROMPT,
+						messages: [{ role: "user", content: [{ type: "text", text: promptText }], timestamp: Date.now() }],
+					},
+					{
+						...(model.maxTokens > 0 ? { maxTokens: model.maxTokens } : {}),
+						...(reasoning ? { reasoning } : {}),
+						signal,
+						cacheRetention: "none",
+						sessionId: uuidv7(),
+					},
+				)
+				.result();
 
-			if (signal.aborted || response.stopReason === "aborted") {
-				return { cancel: true };
+			if (signal.aborted || response.stopReason === "aborted") return { cancel: true };
+			// Never keep a truncated, errored or tool-calling response as working memory: let Pi summarize instead.
+			if (response.stopReason === "error" || response.stopReason === "length") {
+				if (ctx.hasUI) ctx.ui.notify(`Team compaction skipped (${response.stopReason}); using Pi's own summary`, "warning");
+				return fallback(response.stopReason);
 			}
-			// Never persist a truncated, errored, or tool-calling response as working memory;
-			// fall back to Pi's built-in compaction path instead of corrupting authority state.
-			if (
-				response.stopReason === "error" ||
-				response.stopReason === "length" ||
-				response.content.some((block) => block.type === "toolCall")
-			) {
-				if (ctx.hasUI) {
-					ctx.ui.notify(
-						`Lifetime compaction skipped (${response.stopReason}); falling back to built-in compaction`,
-						"warning",
-					);
-				}
-				return;
-			}
+			if (response.content.some((block) => block.type === "toolCall")) return fallback("tool-call");
 
 			const summary = response.content
 				.filter((block): block is { type: "text"; text: string } => block.type === "text")
 				.map((block) => block.text)
 				.join("\n")
 				.trim();
-
 			if (!summary) {
-				if (ctx.hasUI && !signal.aborted) {
-					ctx.ui.notify("Lifetime compaction returned empty text; falling back to built-in compaction", "warning");
-				}
-				return;
+				if (ctx.hasUI && !signal.aborted) ctx.ui.notify("Team compaction returned empty text; using Pi's own summary", "warning");
+				return fallback("empty");
 			}
-
 			return {
-				compaction: {
-					summary,
-					firstKeptEntryId,
-					tokensBefore,
-					usage: response.usage,
-					details: { policy: "lifetime-v1" },
-				},
+				compaction: { summary, firstKeptEntryId, tokensBefore, usage: response.usage, details: { policy: POLICY } },
 			};
 		} catch (error) {
-			if (signal.aborted) {
-				return { cancel: true };
-			}
+			if (signal.aborted) return { cancel: true };
 			if (ctx.hasUI) {
 				const message = error instanceof Error ? error.message : String(error);
-				ctx.ui.notify(`Lifetime compaction failed (${message}); falling back to built-in compaction`, "warning");
+				ctx.ui.notify(`Team compaction failed (${message}); using Pi's own summary`, "warning");
 			}
-			return;
+			return fallback("exception");
 		}
+	});
+
+	pi.on("session_compact", async (event, ctx) => {
+		let after: number | null = null;
+		try {
+			after = ctx.sessionManager.buildSessionProjection().messages.reduce((sum, message) => sum + estimateTokens(message), 0);
+		} catch {
+			after = null;
+		}
+		const custom = event.fromExtension === true && lastFallback === null;
+		writeLog(logPath(ctx.cwd), {
+			ts: new Date().toISOString(),
+			event: "compact",
+			role: ctx.sessionManager.getSessionName() ?? null,
+			session: ctx.sessionManager.getSessionId(),
+			model: ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : null,
+			tokensBefore: event.compactionEntry.tokensBefore,
+			tokensAfterEstimate: after,
+			reason: event.reason,
+			summary: custom ? "custom" : "fallback",
+			fallback: custom ? null : (lastFallback ?? (event.fromExtension ? "other-extension" : "not-attempted")),
+			policy: custom ? POLICY : null,
+			strategy: null,
+		});
+		lastFallback = null;
+	});
+
+	pi.on("session_compact_failed", async (event, ctx) => {
+		writeLog(logPath(ctx.cwd), {
+			ts: new Date().toISOString(),
+			event: "compact_failed",
+			role: ctx.sessionManager.getSessionName() ?? null,
+			session: ctx.sessionManager.getSessionId(),
+			model: ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : null,
+			reason: event.reason,
+			aborted: event.aborted,
+			error: event.errorMessage ?? null,
+		});
 	});
 }

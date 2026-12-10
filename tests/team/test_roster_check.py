@@ -107,7 +107,8 @@ class CheckTests(unittest.TestCase):
 
     def test_compaction_extension_states(self):
         self.ready()
-        self.assertIn("matches skill version 1", self.sb.run_team("check").stdout)
+        version = (Path(__file__).resolve().parents[2] / "skills" / "team" / "pi" / "VERSION").read_text().strip()
+        self.assertIn(f"matches skill version {version}", self.sb.run_team("check").stdout)
         ext = self.sb.repo / ".pi" / "extensions" / "team-compaction.ts"
         ext.write_text(ext.read_text() + "\n// local edit\n")
         self.assertIn("edited locally", self.sb.run_team("check").stdout)
