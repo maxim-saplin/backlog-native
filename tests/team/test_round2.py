@@ -1,5 +1,6 @@
 """Second QA round: user-scoped trust false OK, when + unproven, reply route, lock path, null ledger path."""
 import json
+import subprocess
 import os
 import re
 import sys
@@ -230,3 +231,33 @@ class Pass3(Base):
         after = {a["name"]: "completion_seq" in a for a in self.sb.herdr()["agents"]}
         self.assertTrue(after["claude-qa"])  # appears after that agent's first completion
         self.assertFalse(after["claude-r-d"])
+
+
+class ReroutedDedup(Base):
+    def setUp(self):
+        super().setUp()
+        self.assertEqual(self.sb.run_team("up", "--all", "--no-check").returncode, 0)
+
+    def rerouted(self):
+        return [a for a in self.alerts() if a["kind"] == "rerouted"]
+
+    def test_two_consecutive_ticks_during_an_outage_alert_once_and_clear_on_recovery(self):
+        wid = self.arm("every", "5m", "pi/luna", "tick")
+        env = {"FAKE_INTERCOM_MODE": "fail"}
+        line = [l for l in self.sb.crontab().splitlines() if wid in l][0].split(" ", 5)[5]
+        for _ in range(3):
+            subprocess.run(["env", "-i", "FAKE_INTERCOM_MODE=fail", "/bin/sh", "-c", line], capture_output=True, timeout=60)
+        self.assertEqual(len(self.prompts()), 3)  # every tick was delivered by the fallback
+        self.assertEqual(len(self.rerouted()), 1)  # but the human was told once
+        self.assertNotIn("unreachable", self.rerouted()[0]["message"])  # fixed text: the error is in the log/ledger
+        self.assertIn("intercom failed", (self.sb.repo / ".team" / "wakes" / f"{wid}.json").read_text())
+        # the primary route recovers: the key clears, so a later outage is a new episode
+        self.cron_run(wid)
+        self.assertEqual(len(self.rerouted()), 1)
+        subprocess.run(["env", "-i", "FAKE_INTERCOM_MODE=fail", "/bin/sh", "-c", line], capture_output=True, timeout=60)
+        self.assertEqual(len(self.rerouted()), 2)
+
+    def test_plain_send_alerts_once_per_message(self):
+        self.send("pi/luna", "a", FAKE_INTERCOM_MODE="fail")
+        self.send("pi/luna", "b", FAKE_INTERCOM_MODE="fail")
+        self.assertEqual(len(self.rerouted()), 2)

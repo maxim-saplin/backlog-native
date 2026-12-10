@@ -368,7 +368,8 @@ def _tick(repo: Path, state: State, wake_id: str, herdr: Herdr, cron: Cron) -> i
         result = deliver(roster, state, herdr, role.qualified, f"{clock} {rec['text']}", sender=f"every/{wake_id}",
                          alert_key=wake_id)
         if result.code in (0, 3):
-            state.clear_alert_keys(f"{wake_id}:")
+            # a rerouted success keeps its alert key (the primary route is still down); a primary delivery clears it
+            state.clear_alert_keys(f"{wake_id}:", keep_suffix=":rerouted" if result.rerouted else None)
         rec["last_tick"], rec["last"] = now, {"at": now, "result": result.status, "code": result.code, "route": result.route,
                                                "detail": result.detail, "msg": result.msg_id}
         save_record(state, rec)
@@ -420,7 +421,7 @@ def wait_loop(repo: Path, wake_id: str, herdr: Herdr | None = None) -> int:
         if result.code in (0, 3):  # 3 = accepted but not yet proven: not a failure, and never resent
             rec["status"] = "fired"
             save_record(state, rec)
-            state.clear_alert_keys(f"{wake_id}:")
+            state.clear_alert_keys(f"{wake_id}:", keep_suffix=":rerouted" if result.rerouted else None)
             print(f"{_now()} when {wake_id}: {result.status} via {result.route or '-'} ({result.detail})")
             return 0
         save_record(state, rec)  # still armed: the waiter is the retry

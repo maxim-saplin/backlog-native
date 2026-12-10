@@ -30,6 +30,7 @@ class Result:
     msg_id: str
     route: str = ""
     detail: str = ""
+    rerouted: bool = False  # delivered, but only by the fallback route after the primary failed
 
 
 def confirm_timeout() -> float:
@@ -200,6 +201,7 @@ def deliver(roster: Roster, state: State, herdr: Herdr, target: str, text: str, 
 
 
 def _alert(state: State, alert_on_fail: bool, kind: str, message: str, key: str | None) -> None:
+    # A plain `team send` (no key) alerts once per message; wake ticks pass a key so a repeating cause alerts once.
     if alert_on_fail:
         state.alert(kind, message, key=f"{key}:{kind}" if key else None)
 
@@ -284,10 +286,13 @@ def _deliver(roster, state, herdr, role, sender, msg_id, text, alert_on_fail, al
         if ok:
             kind, how = _prove(herdr, role, probe, before, timeout)
             if kind != "unproven":
+                # Fixed text, so the per-wake dedup holds; the error itself goes in the ledger and the detail (wake log).
                 _alert(state, alert_on_fail, "rerouted",
-                       f"intercom could not deliver to {role.qualified} ({last_error[:120]}); sent by herdr prompt instead. "
+                       f"intercom could not deliver to {role.qualified}; sent by herdr prompt instead. "
                        "Check the intercom broker (`team check`).", alert_key)
-                return _done(state, msg_id, OK, "delivered", role, "herdr-prompt", how)
+                res = _done(state, msg_id, OK, "delivered", role, "herdr-prompt", f"{how}; intercom failed: {last_error[:200]}")
+                res.rerouted = True
+                return res
             _alert(state, alert_on_fail, "unproven",
                    f"message {msg_id} to {role.qualified} was accepted by herdr but not proven delivered", alert_key)
             return _done(state, msg_id, SENT_UNPROVEN, "unproven", role, "herdr-prompt", f"{how}; accepted, not resent")

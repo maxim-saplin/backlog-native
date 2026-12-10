@@ -77,9 +77,9 @@ class State:
     def _alert_keys(self) -> dict:
         return read_json(self.dir / "alert-keys.json", {})
 
-    def clear_alert_keys(self, prefix: str) -> None:
+    def clear_alert_keys(self, prefix: str, keep_suffix: str | None = None) -> None:
         keys = self._alert_keys()
-        kept = {k: v for k, v in keys.items() if not k.startswith(prefix)}
+        kept = {k: v for k, v in keys.items() if not k.startswith(prefix) or (keep_suffix and k.endswith(keep_suffix))}
         if kept != keys:
             write_json(self.dir / "alert-keys.json", kept)
 
