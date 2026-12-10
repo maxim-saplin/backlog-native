@@ -45,8 +45,15 @@ and re-ran `team up` (idempotent: "already open"). This produced a clearer messa
 | human -> Claude pane waiting on a permission prompt | herdr reports `blocked`; exit 4, nothing sent, alert written |
 | human -> Claude pane with an open `AskUserQuestion` | herdr reported `done` (not blocked); the screen check saw the open question: exit 4, nothing sent, alert written |
 
-Real herdr status values for Pi agents had no `completion_seq` before their first completion, and Claude agents never
-have one; both are handled.
+herdr's `completion_seq` is per agent: any agent, Pi or Claude, lacks it until its first completion (on this host most
+panes had it by the time they were inspected). The code treats it as optional, and the fakes now drop it per agent.
+
+Why the two busy cases differ. Proof is the message id in the target's session file. A busy Claude pane writes the
+prompt into its transcript at once as a `queue-operation` / `enqueue` entry, so the id is there immediately and the
+send counts as delivered-and-queued (exit 0, "queued behind the running turn"); that is proof the message is in the
+agent's queue, not that the agent has read it. A busy Pi pane receives an intercom message only when its current turn
+ends, so the id is not in the file yet: the send exits 3 ("accepted, pending"), is never resent, and the id showed up
+once, when the turn ended.
 
 ## 4. `team when`, `team every`, real cron
 
@@ -69,17 +76,32 @@ The user's real crontab was empty (`no crontab for user`) before and after.
 after the restart, started with `--session` / `--resume`. Asked after the restart what it had last been told to reply,
 gamma answered from the earlier conversation ("ack-file").
 
-## 6. Broker outage (isolated scratch broker only)
+## 6. Route failure, and a broker that cannot respawn (isolated scratch broker only)
 
-- With no broker socket, `team check` fails: `[FAIL] intercom broker: no broker socket at .../pi-agent/intercom/...`.
-  `kill -9` of the scratch broker followed by `team send`: delivered via intercom anyway, because the intercom CLI
-  respawns the broker on demand and `team check` reported it alive again with a new pid. So a plain broker death
-  heals; the herdr fallback is for when intercom cannot deliver at all.
-- Intercom route made unusable (`TEAM_INTERCOM_CLI=/nonexistent`): `delivered ... via herdr-prompt: id in session file`,
-  exit 0, exactly one copy of the id in the target's session file.
-- Target role gone (tab closed): exit 5 and `ALERT undelivered: tstpi/beta is not running ... Run team up tstpi`
-  in `team wakes` and in `.team/alerts.jsonl`; `team up tstpi` restored it with its session (`resumed`).
-- NOT done: killing the user's real broker, and w6. Those were not covered by what the user confirmed to me.
+Plain broker death is not an outage: with a socket-less moment after `kill -9` of the scratch broker, `team check`
+failed ("no broker socket"), but a `team send` right afterwards still went by intercom, because the live scratch Pi
+sessions had already respawned the broker (only the Pi extension respawns it, on reconnect; the intercom CLI does not).
+So that heal depended on the sessions reconnecting.
+
+The 7 Dec shape needs a broker that cannot come back. `chmod 500` on the intercom directory is not enough (Pi's own
+code re-chmods it), so in the scratch agent dir I killed the broker, moved the `intercom` directory aside and put a
+regular read-only file at that path. Then, with both live scratch Pi roles idle:
+
+- `team check`: `[FAIL] intercom broker: no broker socket at .../pi-agent/intercom/broker.sock`.
+- `team when file:<path> tstpi/beta "..."`, then the file was created. Wake log:
+  `when a4370425: delivered via herdr-prompt (id in session file)`; the id appears exactly once in the target's
+  session file, and the role replied.
+- The alert, in `.team/alerts.jsonl`: `rerouted | intercom could not deliver to tstpi/beta ({"ok":false,"error":
+  "cannot reach the local intercom broker: connect ENOTDIR ...); sent by herdr prompt instead. Check the intercom
+  broker (`team check`).`
+- Restore: removed the file, moved the directory back. Within seconds the sessions reconnected and a broker was running
+  again: `team check` ok, and the next `team send` went by intercom (`delivered via intercom`).
+
+Other routes, also live: intercom route unusable (`TEAM_INTERCOM_CLI=/nonexistent`) gave `delivered via herdr-prompt`
+with one copy of the id; a target role that is gone (tab closed) gave exit 5 plus `ALERT undelivered`, and `team up`
+restored it resumed.
+
+NOT done: killing the user's real shared broker, and w6.
 
 ## Fixes found by running it live (all in this branch, with tests)
 
@@ -91,6 +113,7 @@ gamma answered from the earlier conversation ("ack-file").
 3. A Pi team with its own config dir (`agent_dir`) must not reach another broker when a pane runs `team send`: every
    intercom call, check and tick now uses the team's own dir.
 4. `team up` now says what to do when a role stops at a first-run prompt (Claude folder trust, Pi project trust).
+5. A delivery that had to fall back to the herdr prompt now raises a `rerouted` alert, so a degraded broker is reported, not only repaired quietly.
 
 ## Cleanup
 
