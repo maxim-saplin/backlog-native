@@ -144,6 +144,9 @@ def _entry_kind(line: str) -> str | None:
         return "delivered" if entry.get("customType") == "intercom_message" else None
     if kind == "queue-operation":  # Claude: queued behind the running turn
         return "queued" if entry.get("operation") == "enqueue" else None
+    attachment = entry.get("attachment") if isinstance(entry.get("attachment"), dict) else {}
+    if kind == "attachment" and attachment.get("type") == "queued_command":  # Claude: a queued message handed to the turn
+        return "delivered" if attachment.get("commandMode", "prompt") == "prompt" else None
     message = entry.get("message") if isinstance(entry.get("message"), dict) else {}
     if kind in ("user", "message") and message.get("role", "user") == "user":  # Claude user turn; Pi typed prompt
         content = message.get("content")

@@ -144,3 +144,12 @@ folder under `~/.claude` (written by Claude Code itself when I answered its fold
 
 macOS; a long-running (hours) cron wake; a real outage of the shared broker; Pi `team send` while the Pi pane has an
 open question (Pi has none to detect; the check is Claude-only).
+
+## 0.2.0 runtime proof (11 Dec 2026, scratch repo, commit f752f0f)
+
+- `team init --team proofpi:pi:proof/pi --role lead --team proofcl:claude:proof/cl --role worker`: the roster has no `model` or `effort`, `.pi/settings.json` has the baseline packages and no `compaction` key, and `.gitignore` has `.team/` and `.pi/npm/`. `team check proofpi` passed once the scratch path was trusted.
+- Pi threshold compaction with the team prompt. A hand-set override for `openrouter/openai/gpt-6-luna` (window 1,050,000): `reserveTokens` 1,035,000 and `keepRecentTokens` 3,000. Without the second key, Pi's default of keeping the last 20,000 tokens left nothing to summarize, so no compaction was attempted and none was logged. Logged: `reason: threshold`, `summary: custom`, `tokensBefore` 18,503 → about 4,900.
+- Re-running `team init` left that hand-written (4-space indented) `.pi/settings.json` byte-identical (`sha256sum -c`).
+- In-session choice survives restart. In the Pi pane: `/model github-copilot/mai-code-2-flash`, `/thinking low`, then `team restart proofpi/lead`. It resumed on `mai-code-2-flash • low`. A role whose session had no messages yet has no session file, so there is nothing to resume.
+- The Claude role launched as `claude --name proofcl/worker --dangerously-skip-permissions --session-id …`, with no `--model` or `--effort`. No in-session switch was tried for Claude, because `/effort` saves a user-wide default.
+- Cost: under one US cent (Luna via OpenRouter).
