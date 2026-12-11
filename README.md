@@ -1,6 +1,10 @@
+# backlog-native
+
+**Version 0.2.0** · [CHANGELOG](CHANGELOG.md)
+
 > This "spec-driven" approach has been proven by building from scratch https://github.com/maxim-saplin/model-blend - a LiteLLM proxy blending multiple LLM endpoints into a single one. Worked great with Cursor and Composer 2.5
 
-Four skills for running a development backlog inside your repo. Issues are markdown files in `issues/`, ordered by a queue in `BACKLOG.md`, versioned with the code. No tracker service, no API tokens, no MCP server.
+Four skills for running a development backlog inside your repo, plus an optional fifth, `team`, for running persistent agent teams. Issues are markdown files in `issues/`, ordered by a queue in `BACKLOG.md`, versioned with the code. No tracker service, no API tokens, no MCP server.
 
 ```
   grill-me     ->  to-issues    ->  orchestrate-issues    ->  tdd
@@ -8,6 +12,8 @@ Four skills for running a development backlog inside your repo. Issues are markd
   CONTEXT.md      issues/*.md     row status               the code
   the spec        BACKLOG.md      DECISIONS.md             the tests
                   ARCHIVE.md
+
+  team (optional): persistent Pi / Claude Code roles in herdr that deliver the queue together
 ```
 
 | Skill                           | Does                                                                                                                              |
@@ -15,13 +21,19 @@ Four skills for running a development backlog inside your repo. Issues are markd
 | **grill-me**                    | Asks one question at a time, checks your answers against the code, and writes the glossary and spec as terms settle.              |
 | **to-issues**                   | Splits a plan into thin vertical slices — one numbered markdown file each, plus a row in the queue.                               |
 | **orchestrate-issues**          | Delivers authorized issues directly as one agent (or with an optional configured team), uses a temporary goal brief for sustained work, checks intent/proof and logs drift. |
-| **team** *(optional)*           | Runs persistent Pi and Claude Code teams in herdr from a repo roster: `team init/check/up`, cross-team `send`, and cron-backed `every`/`when` wakes that fail loudly. See [`skills/team`](skills/team/SKILL.md). |
+| **team** *(optional)*           | Runs persistent Pi and Claude Code teams in herdr from a repo roster: `team init/check/up/restart`, cross-team `send`, and cron-backed `every`/`when` wakes that fail loudly. Sessions keep the model you pick in them. Needs herdr (with its integration for each harness), Python 3.11+, cron, and Pi (with pi-intercom) or Claude Code. See [`skills/team`](skills/team/SKILL.md). |
 | **tdd**                         | Outcome-driven red/green/refactor: independent oracles, the cheapest adequate boundary, and explicit test strengthening, folding and retirement. |
 
 ## Install
 
 ```bash
 npx skills add maxim-saplin/backlog-native --all
+```
+
+That installs the latest `main`. To install a release, give its tag:
+
+```bash
+npx skills add https://github.com/maxim-saplin/backlog-native/tree/v0.2.0 --skill '*' -y
 ```
 
 Add `-g` for a global install. `--all` takes every skill into every agent directory it detects, without prompting. To look first, or pick a subset:
@@ -118,8 +130,19 @@ skills/
       deep-modules.md               # small interface, deep implementation
       interface-design.md           # designing for testability
       refactoring.md                # refactor candidates
+  team/
+    SKILL.md
+    references/                     # claude-code.md, herdr.md, pi.md
+    scripts/team                    # the `team` command (Python, standard library)
+    pi/                             # Pi compaction-prompt extension that `team init` copies in
+tests/
+  test_skill_size.py                # word ceiling per SKILL.md
+  team/                             # offline `team` suite; LIVE-PROOF.md for live checks
+docs/
+  SKILL-TRIM-DISPOSITION.md         # where each trimmed rule went
+CHANGELOG.md, plugin.json           # release notes and version
 ```
 
- ## P.S>
+## Credits
 
- This product includes work derived from [mattpocock/skills](https://github.com/mattpocock/skills)
+This product includes work derived from [mattpocock/skills](https://github.com/mattpocock/skills)
