@@ -84,11 +84,18 @@ class Herdr:
         return bool(procs) and all((p.get("name") or "").lower() in SHELL_NAMES for p in procs)
 
     # --- writes ------------------------------------------------------------------------------
-    def create_workspace(self, label: str, cwd: str) -> dict:
-        return self._call("workspace", "create", "--cwd", cwd, "--label", label, "--no-focus")
+    @staticmethod
+    def _env_args(env: dict[str, str] | None) -> list[str]:
+        args: list[str] = []
+        for key, value in (env or {}).items():
+            args += ["--env", f"{key}={value}"]
+        return args
 
-    def create_tab(self, workspace_id: str, label: str, cwd: str) -> dict:
-        return self._call("tab", "create", "--workspace", workspace_id, "--cwd", cwd, "--label", label, "--no-focus")
+    def create_workspace(self, label: str, cwd: str, env: dict[str, str] | None = None) -> dict:
+        return self._call("workspace", "create", "--cwd", cwd, "--label", label, "--no-focus", *self._env_args(env))
+
+    def create_tab(self, workspace_id: str, label: str, cwd: str, env: dict[str, str] | None = None) -> dict:
+        return self._call("tab", "create", "--workspace", workspace_id, "--cwd", cwd, "--label", label, "--no-focus", *self._env_args(env))
 
     def rename_tab(self, tab_id: str, label: str) -> None:
         self._call("tab", "rename", tab_id, label)

@@ -32,6 +32,17 @@ class RosterTests(unittest.TestCase):
         with self.assertRaises(TeamError):
             load(self.sb.repo)
 
+    def test_team_env_table_parsed_and_validated(self):
+        from teamlib.roster import load
+        from teamlib.util import TeamError
+        self.sb.write_roster(ROSTER.replace('[teams.claude]\nharness = "claude"\nworkspace = "claude/repo"',
+                                            '[teams.claude]\nharness = "claude"\nworkspace = "claude/repo"\nenv = { PATH = "${REPO}/bin:${PATH}", MARK = "x" }'))
+        team = load(self.sb.repo).teams["claude"]
+        self.assertEqual(team.env, {"PATH": "${REPO}/bin:${PATH}", "MARK": "x"})
+        self.sb.write_roster(ROSTER.replace('[teams.claude]\nharness = "claude"', '[teams.claude]\nenv = { BAD = 1 }\nharness = "claude"'))
+        with self.assertRaises(TeamError):
+            load(self.sb.repo)
+
     def test_ambiguous_unqualified_name_refused(self):
         from teamlib.roster import load
         from teamlib.send import resolve

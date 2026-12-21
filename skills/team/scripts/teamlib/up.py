@@ -12,6 +12,11 @@ from .state import State
 from .util import TeamError, USAGE
 
 
+def _expanded_env(team: Team, repo: Path) -> dict[str, str]:
+    """Team env values may reference ${REPO} and the caller's environment variables (e.g. ${PATH})."""
+    return {key: os.path.expandvars(value.replace("${REPO}", str(repo))) for key, value in team.env.items()}
+
+
 def _workspace(herdr: Herdr, team: Team, repo: Path, create: bool) -> tuple[str | None, dict | None]:
     matches = [w for w in herdr.workspaces() if w.get("label") == team.workspace]
     if len(matches) > 1:
@@ -20,7 +25,7 @@ def _workspace(herdr: Herdr, team: Team, repo: Path, create: bool) -> tuple[str 
         return str(matches[0]["workspace_id"]), None
     if not create:
         return None, None
-    made = herdr.create_workspace(team.workspace, str(repo))
+    made = herdr.create_workspace(team.workspace, str(repo), env=_expanded_env(team, repo))
     ids = (made.get("workspace", {}).get("workspace_id"), made.get("tab", {}).get("tab_id"), made.get("root_pane", {}).get("pane_id"))
     if not all(ids):
         raise TeamError("herdr did not return workspace, tab and root pane ids.")
@@ -47,7 +52,8 @@ def _role_tab(herdr: Herdr, workspace_id: str, role: Role) -> tuple[dict | None,
     return tabs[0], (panes[0] if panes else None)
 
 
-def start_role(herdr: Herdr, state: State, repo: Path, workspace_id: str, role: Role, root: dict | None) -> str:
+def start_role(herdr: Herdr, state: State, repo: Path, workspace_id: str, role: Role, root: dict | None,
+               env: dict[str, str] | None = None) -> str:
     live = herdr.find_agent(role.agent_name)
     if live:
         return f"already open ({live.get('agent_status', 'unknown')})"
@@ -62,7 +68,7 @@ def start_role(herdr: Herdr, state: State, repo: Path, workspace_id: str, role: 
         pane_id, tab_id = root["pane_id"], root["tab_id"]
         herdr.rename_tab(tab_id, role.qualified)
     else:
-        made = herdr.create_tab(workspace_id, role.qualified, str(repo))
+        made = herdr.create_tab(workspace_id, role.qualified, str(repo), env=env)
         tab_id, pane_id = made.get("tab", {}).get("tab_id"), made.get("root_pane", {}).get("pane_id")
         if not tab_id or not pane_id:
             raise TeamError(f"herdr did not return a tab and root pane for {role.qualified}.")
@@ -89,9 +95,10 @@ def up(repo: Path, roster: Roster, teams: list[Team], herdr: Herdr, skip_check: 
             raise TeamError("Refusing to start; `team check` fails:\n" + render(items))
     _capture(state, roster, herdr)
     for team in teams:
+        env = _expanded_env(team, repo)
         workspace_id, root = _workspace(herdr, team, repo, create=True)
         for role in team.roles:
-            out.append(f"{role.qualified}: {start_role(herdr, state, repo, workspace_id, role, root if not _has_tab(herdr, workspace_id, role) else None)}")
+            out.append(f"{role.qualified}: {start_role(herdr, state, repo, workspace_id, role, root if not _has_tab(herdr, workspace_id, role) else None, env)}")
             root = None
     _capture(state, roster, herdr)
     return out
@@ -131,4 +138,4 @@ def restart(repo: Path, roster: Roster, role: Role, herdr: Herdr, force: bool = 
             raise TeamError(f"Refusing to close {role.qualified} while herdr reports {agent.get('agent_status')}; use --force to override.")
         herdr.close_tab(str(agent["tab_id"]))
     workspace_id, root = _workspace(herdr, team, repo, create=True)
-    return f"{role.qualified}: {start_role(herdr, state, repo, workspace_id, role, root)}"
+    return f"{role.qualified}: {start_role(herdr, state, repo, workspace_id, role, root, _expanded_env(team, repo))}"

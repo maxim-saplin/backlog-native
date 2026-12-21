@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `team`: an optional `env` table on a team sets environment variables (for example `PATH`) on its herdr workspace and role tabs; `${REPO}` and existing environment variables expand, and the values are applied on `up` and `restart`.
+
 - README brought up to 0.2.0: title and version, five skills (the diagram and layout include `team`), a tag-pinned install line, `team` requirements, a fixed credits heading. No skill changes, so no new release.
 
 ## 0.2.0

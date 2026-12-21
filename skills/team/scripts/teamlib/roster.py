@@ -41,6 +41,7 @@ class Team:
     harness: str
     workspace: str
     agent_dir: str = ""
+    env: dict[str, str] = field(default_factory=dict)  # extra env for the team's herdr panes; ${REPO} and $VAR expand
     roles: list[Role] = field(default_factory=list)
 
 
@@ -127,7 +128,10 @@ def parse(text: str, repo: Path, label: str = "roster") -> Roster:
         agent_dir = str(body.get("agent_dir", ""))
         if agent_dir and harness != "pi":
             raise TeamError(f"Team {name!r}: agent_dir only applies to Pi teams.", USAGE)
-        team = Team(name, harness, workspace, agent_dir)
+        env = body.get("env", {})
+        if not isinstance(env, dict) or any(not isinstance(k, str) or not isinstance(v, str) for k, v in env.items()):
+            raise TeamError(f"Team {name!r}: env must be a table of string values.", USAGE)
+        team = Team(name, harness, workspace, agent_dir, dict(env))
         roles = body.get("roles")
         if not isinstance(roles, dict) or not roles:
             raise TeamError(f"Team {name!r} has no roles ([teams.{name}.roles.<role>]).", USAGE)
@@ -163,6 +167,9 @@ def dump(teams: dict[str, dict]) -> str:
         lines += [f"[teams.{name}]", f"harness = {q(team['harness'])}", f"workspace = {q(team['workspace'])}"]
         if team.get("agent_dir"):
             lines.append(f"agent_dir = {q(team['agent_dir'])}")
+        if team.get("env"):
+            items = ", ".join(f"{q(k)} = {q(v)}" for k, v in team["env"].items())
+            lines.append(f"env = {{ {items} }}")
         lines.append("")
         for role, spec in team["roles"].items():
             lines.append(f"[teams.{name}.roles.{q(role)}]")

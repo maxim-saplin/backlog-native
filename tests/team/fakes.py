@@ -29,6 +29,8 @@ a = sys.argv[1:]
 d = load()
 def opt(name):
     return a[a.index(name) + 1] if name in a else None
+def envs():
+    return [a[i + 1] for i, x in enumerate(a) if x == "--env" and i + 1 < len(a)]
 def nid(d): d["n"] += 1; return d["n"]
 if a[:1] == ["--version"]: print("herdr 0.9.5"); sys.exit(0)
 if a[:2] == ["status", "server"]:
@@ -41,14 +43,14 @@ if os.environ.get("FAKE_HERDR_DOWN"): err("herdr server not running")
 if a[:2] == ["workspace", "list"]: out({"workspaces": d["workspaces"]})
 if a[:2] == ["workspace", "create"]:
     w = f"w{nid(d)}"; t = f"{w}:t1"; p = f"{w}:p1"
-    d["workspaces"].append({"workspace_id": w, "label": opt("--label")})
-    d["tabs"].append({"tab_id": t, "workspace_id": w, "label": "1", "pane_count": 1})
+    d["workspaces"].append({"workspace_id": w, "label": opt("--label"), "env": envs()})
+    d["tabs"].append({"tab_id": t, "workspace_id": w, "label": "1", "pane_count": 1, "env": envs()})
     d["panes"].append({"pane_id": p, "tab_id": t, "workspace_id": w, "cwd": opt("--cwd"), "fg": ["bash"]})
     save(d); out({"workspace": {"workspace_id": w}, "tab": {"tab_id": t}, "root_pane": {"pane_id": p}})
 if a[:2] == ["tab", "list"]: out({"tabs": [t for t in d["tabs"] if t["workspace_id"] == opt("--workspace")]})
 if a[:2] == ["tab", "create"]:
     w = opt("--workspace"); k = nid(d); t = f"{w}:t{k}"; p = f"{w}:p{k}"
-    d["tabs"].append({"tab_id": t, "workspace_id": w, "label": opt("--label"), "pane_count": 1})
+    d["tabs"].append({"tab_id": t, "workspace_id": w, "label": opt("--label"), "pane_count": 1, "env": envs()})
     d["panes"].append({"pane_id": p, "tab_id": t, "workspace_id": w, "cwd": opt("--cwd"), "fg": ["bash"]})
     save(d); out({"tab": {"tab_id": t}, "root_pane": {"pane_id": p}})
 if a[:2] == ["tab", "rename"]:

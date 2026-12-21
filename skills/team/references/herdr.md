@@ -4,7 +4,7 @@ The skill drives the herdr TUI through one adapter, `scripts/teamlib/herdr.py`. 
 
 ## Layout
 
-One herdr workspace per team (label from `workspace` in the roster, default `<team>/<repo>`), one tab per role labelled with its qualified name (`pi/r&d`). Each role is started with `herdr agent start <handle> --kind pi|claude --pane <id> -- <harness args>`. The herdr handle is a slug of the qualified name (`pi/r&d` becomes `pi-r-d`) because `/` and `&` are awkward on a command line; the harness itself is named with the qualified name. `team up` never touches workspaces or tabs it did not label, and never closes anything. `team restart` closes only the one role's tab, and only when herdr reports it `idle` or `done` (`--force` overrides).
+One herdr workspace per team (label from `workspace` in the roster, default `<team>/<repo>`), one tab per role labelled with its qualified name (`pi/r&d`). A team's optional `env` table sets variables (for example `PATH`) on its workspace and role tabs; `${REPO}` and existing variables expand. Each role is started with `herdr agent start <handle> --kind pi|claude --pane <id> -- <harness args>`. The herdr handle is a slug of the qualified name (`pi/r&d` becomes `pi-r-d`) because `/` and `&` are awkward on a command line; the harness itself is named with the qualified name. `team up` never touches workspaces or tabs it did not label, and never closes anything. `team restart` closes only the one role's tab, and only when herdr reports it `idle` or `done` (`--force` overrides).
 
 ## State
 

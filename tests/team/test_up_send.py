@@ -83,6 +83,41 @@ class UpTests(Base):
         self.assertIn("Refusing to start", r.stderr)
 
 
+class EnvTests(unittest.TestCase):
+    def setUp(self):
+        self.sb = Sandbox()
+        self.addCleanup(self.sb.cleanup)
+        self.roster = ROSTER.replace(
+            '[teams.pi]\nharness = "pi"\nworkspace = "pi/repo"',
+            '[teams.pi]\nharness = "pi"\nworkspace = "pi/repo"\nenv = { PATH = "${REPO}/bin:/opt/bin:${PATH}" }',
+        ).replace(
+            '[teams.claude]\nharness = "claude"\nworkspace = "claude/repo"',
+            '[teams.claude]\nharness = "claude"\nworkspace = "claude/repo"\nenv = { PATH = "${REPO}/bin:/opt/bin:${PATH}", MARK = "x" }',
+        )
+        self.sb.write_roster(self.roster)
+        self.sb.start_broker()
+
+    def test_team_env_reaches_workspace_tabs_and_restart(self):
+        r = self.sb.run_team("up", "claude", "--no-check")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        d = self.sb.herdr()
+        expected_path = f"PATH={self.sb.repo}/bin:/opt/bin:{self.sb.env['PATH']}"
+        ws = [w for w in d["workspaces"] if w["label"] == "claude/repo"][0]
+        self.assertIn(expected_path, ws["env"])
+        self.assertIn("MARK=x", ws["env"])
+        for tab in [t for t in d["tabs"] if t["workspace_id"] == ws["workspace_id"]]:
+            self.assertIn(expected_path, tab["env"])
+        self.sb.run_team("restart", "claude/qa")
+        new_tab = [t for t in self.sb.herdr()["tabs"] if t["label"] == "claude/qa"][0]
+        self.assertIn(expected_path, new_tab["env"])
+        # expansion uses the caller's PATH, not a value baked in at roster-write time
+        custom_path = f"/custom/bin:{self.sb.env['PATH']}"
+        r = self.sb.run_team("up", "pi", "--no-check", env={"PATH": custom_path})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        pi_ws = [w for w in self.sb.herdr()["workspaces"] if w["label"] == "pi/repo"][0]
+        self.assertIn(f"PATH={self.sb.repo}/bin:/opt/bin:{custom_path}", pi_ws["env"])
+
+
 class SendTests(Base):
     def test_pi_idle_delivered_by_intercom_once(self):
         r = self.send("pi/r&d", "hello", sender="claude/qa")
