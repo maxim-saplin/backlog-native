@@ -1,7 +1,7 @@
 ---
 name: team
 description: Run persistent agent teams (Pi and Claude Code, mixed) side by side in herdr, declared in the repo, with onboarding, preflight checks, cross-team messaging and wake primitives that cannot silently stop. Use when work outlasts one session, needs a lead with workers, a cheap watcher over long jobs, or independent review. Optional; direct single-agent work stays the default.
-compatibility: Python 3.11+ (standard library only), herdr TUI, cron (macOS or Linux), bash or zsh. Pi teams need Pi with pi-intercom; Claude teams need Claude Code.
+compatibility: Python 3.11+ (standard library only), herdr TUI, launchd (macOS) or cron (Linux), bash or zsh. Pi teams need Pi with pi-intercom; Claude teams need Claude Code.
 ---
 
 # Team
@@ -10,7 +10,7 @@ Run `.agents/skills/team/scripts/team <command>`. Detail per harness is in `refe
 
 ## When to use a team
 
-Use one when work spans hours or sessions, a long job needs supervision, or a reviewer should not share the author's context. Otherwise don't. User or repository policy beats this skill.
+Use for sustained work, supervision or independent review. Otherwise don't. User or repository policy beats this skill.
 
 ## Onboard
 
@@ -32,10 +32,12 @@ All names are qualified: `<team>/<role>` (`pi/r&d`, `claude/r&d`). An unqualifie
 | Command | Use |
 |---|---|
 | `team send <team>/<role> <text>` | Message a role on another team; refused inside your own team. Prefixes your name and a message id. Exit 0 delivered and proven; 3 accepted, unproven (not resent); 4 target blocked; 5 not running; 6 deferred, someone is typing there; 1 failed. Failures alert the human. |
-| `team every <interval> <agent> <text> [--while <cmd>]` | Recurring cron wake while the agent is idle. `--while` exits 0 to continue, 1 to end the wake; any other result is an error and the wake stays. Intervals: minutes dividing 60, or hours dividing 24. |
+| `team every <interval> <agent> <text> [--while <cmd>]` | Recurring idle wake. `--while` exits 0 to continue, 1 to end the wake; any other result is an error and the wake stays. Intervals: minutes dividing 60, or hours dividing 24. |
 | `team when pid:<n>\|file:<path>\|cmd:<shell> <agent> <text>` | One-shot wake when a process exits, a file appears or a command succeeds. |
-| `team wakes` | Armed wakes, last results, missing or edited crontab entries, dead waiters, unacknowledged alerts. |
+| `team wakes` | Armed wakes, last results, missing or edited jobs, dead waiters, unacknowledged alerts. |
 | `team cancel <id>`, `team ack` | Remove a wake; acknowledge alerts. |
+
+`team check --probe-scheduler` tests execution without messaging agents.
 
 Nothing re-arms itself. A tick that fails is retried by the next tick, boundedly, and a failure ends in an alert (OS notification plus `.team/alerts.jsonl`), never silence. Build loops from these: arm an `every` while work runs, end it when done.
 

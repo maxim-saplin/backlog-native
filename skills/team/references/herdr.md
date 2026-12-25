@@ -24,6 +24,8 @@ herdr reports each agent's `agent_status` (`idle`, `working`, `blocked`, `done`,
 
 `notify-send` (Linux) or `osascript` (macOS), plus an append to `.team/alerts.jsonl`. This route depends on neither herdr nor the intercom broker. `team check` and `team wakes` list alerts until `team ack`.
 
-## Cron runs with an empty environment
+## Recurring wake schedulers
 
-Every crontab line is self-contained: absolute interpreter, explicit `HOME`, `PATH`, the resolved `herdr`, `pi`, `node` and `crontab` paths and `HERDR_SOCKET_PATH` when set at arm time. Re-arm after moving binaries.
+`team every` uses a user LaunchAgent on macOS (`~/Library/LaunchAgents/org.backlog-native.team.*.plist`, logged-in GUI session) and a tagged crontab entry on Linux. Existing cron wakes stay on cron until cancelled and armed again. LaunchAgent intervals run from registration, not wall-clock minute boundaries. Sleep can skip ticks. Neither scheduler starts a missing agent or wakes the computer. `team when` uses a detached waiter on both systems.
+
+Run `team check --probe-scheduler` for execution proof. It schedules a disposable marker in this repository, waits up to 20 seconds on macOS or 75 seconds on Linux, and removes the job. It sends no message. Ordinary `check` inspects availability and registrations, not execution. `team wakes` shows the scheduler and last result. Each job uses a launcher with the absolute interpreter, `HOME`, `PATH`, resolved tools and `HERDR_SOCKET_PATH` when set. Re-arm after moving binaries.

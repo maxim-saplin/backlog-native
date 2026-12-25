@@ -1,6 +1,6 @@
 # backlog-native
 
-**Version 0.2.0** · [CHANGELOG](CHANGELOG.md)
+**Version 0.3.0** · [CHANGELOG](CHANGELOG.md)
 
 > This "spec-driven" approach has been proven by building from scratch https://github.com/maxim-saplin/model-blend - a LiteLLM proxy blending multiple LLM endpoints into a single one. Worked great with Cursor and Composer 2.5
 
@@ -21,7 +21,7 @@ Four skills for running a development backlog inside your repo, plus an optional
 | **grill-me**                    | Asks one question at a time, checks your answers against the code, and writes the glossary and spec as terms settle.              |
 | **to-issues**                   | Splits a plan into thin vertical slices — one numbered markdown file each, plus a row in the queue.                               |
 | **orchestrate-issues**          | Delivers authorized issues directly as one agent (or with an optional configured team), uses a temporary goal brief for sustained work, checks intent/proof and logs drift. |
-| **team** *(optional)*           | Runs persistent Pi and Claude Code teams in herdr from a repo roster: `team init/check/up/restart`, cross-team `send`, and cron-backed `every`/`when` wakes that fail loudly. Sessions keep the model you pick in them. Needs herdr (with its integration for each harness), Python 3.11+, cron, and Pi (with pi-intercom) or Claude Code. See [`skills/team`](skills/team/SKILL.md). |
+| **team** *(optional)*           | Runs persistent Pi and Claude Code teams in herdr from a repo roster: `team init/check/up/restart`, cross-team `send`, and recurring `every` and one-shot `when` wakes. Sessions keep the model you pick in them. Needs herdr (with its integration for each harness), Python 3.11+, launchd (macOS) or cron (Linux) for recurring wakes, and Pi (with pi-intercom) or Claude Code. See [`skills/team`](skills/team/SKILL.md). |
 | **tdd**                         | Outcome-driven red/green/refactor: independent oracles, the cheapest adequate boundary, and explicit test strengthening, folding and retirement. |
 
 ## Install
@@ -33,7 +33,7 @@ npx skills add maxim-saplin/backlog-native --all
 That installs the latest `main`. To install a release, give its tag:
 
 ```bash
-npx skills add https://github.com/maxim-saplin/backlog-native/tree/v0.2.0 --skill '*' -y
+npx skills add https://github.com/maxim-saplin/backlog-native/tree/v0.3.0 --skill '*' -y
 ```
 
 Add `-g` for a global install. `--all` takes every skill into every agent directory it detects, without prompting. To look first, or pick a subset:

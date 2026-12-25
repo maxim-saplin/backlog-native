@@ -145,6 +145,12 @@ folder under `~/.claude` (written by Claude Code itself when I answered its fold
 macOS; a long-running (hours) cron wake; a real outage of the shared broker; Pi `team send` while the Pi pane has an
 open question (Pi has none to detect; the check is Claude-only).
 
+## 0.3.0 macOS scheduler proof (25 Dec 2026)
+
+- `team check --probe-scheduler` executed the disposable script via the logged-in user's real launchd and removed it. No cron write or elevated permission.
+- In a scratch repo, real `team every 1m` delivered one message to the test harness's simulated Claude role on the first scheduled tick. The second tick saw `--while` exit 1 and removed the LaunchAgent and launcher. `team wakes` reported `ended`; no duplicate message. This tests the scheduler and normal tick path, not a real Claude session.
+- Manually unloading a different 5m job left its plist in place. `team wakes` diagnosed `LaunchAgent not loaded`; `team cancel` removed the stale file. No logout or sleep test.
+
 ## 0.2.0 runtime proof (11 Dec 2026, scratch repo, commit f752f0f)
 
 - `team init --team proofpi:pi:proof/pi --role lead --team proofcl:claude:proof/cl --role worker`: the roster has no `model` or `effort`, `.pi/settings.json` has the baseline packages and no `compaction` key, and `.gitignore` has `.team/` and `.pi/npm/`. `team check proofpi` passed once the scratch path was trusted.

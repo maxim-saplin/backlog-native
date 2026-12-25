@@ -115,5 +115,5 @@ def host_notes(roster) -> list[str]:
         notes.append(f"  herdr integration install {kind}   # herdr integration, if `team check` warns")
     if any(t.harness == "pi" for t in roster.teams.values()):
         notes.append("  pi: answer the project-trust prompt once (or `/trust`) so .pi/settings.json and .pi/extensions load")
-    notes.append("  `team every` / `team when` add tagged entries to your crontab; `team wakes` lists them, `team cancel <id>` removes one")
+    notes.append("  `team every` uses launchd on macOS and cron on Linux; `team when` uses a detached waiter; `team wakes` lists them, `team cancel <id>` removes one")
     return notes

@@ -198,23 +198,33 @@ def pi_teams_of(roster: Roster):
 
 def _check_wakes(repo: Path, state: State, add) -> None:
     from . import wakes
-    from .host import alert_route, cron_running
+    from .host import alert_route
     records = [r for r in wakes.all_records(state) if r.get("status") == "armed"]
     every = [r for r in records if r["type"] == "every"]
-    running, detail = cron_running()
-    if running is False:
-        add(FAIL if every else WARN, "cron daemon", detail, "Start cron (e.g. `sudo systemctl enable --now cron`); every-wakes need it.")
-    elif running is None:
-        add(WARN, "cron daemon", detail)
+    driver = wakes.scheduler(repo)
+    if isinstance(driver, wakes.Launchd):
+        try:
+            driver.ctl('print', driver.domain)
+            add(OK, 'launchd', f'{driver.domain} available; use --probe-scheduler to verify execution')
+        except TeamError as exc:
+            add(FAIL, 'launchd', str(exc), 'Run from a logged-in macOS GUI session.')
     else:
-        add(OK, "cron daemon", detail)
+        from .host import cron_running
+        running, detail = cron_running()
+        if running is False:
+            add(FAIL if every else WARN, "cron daemon", detail, "Start cron (e.g. `sudo systemctl enable --now cron`); every-wakes need it.")
+        elif running is None:
+            add(WARN, "cron daemon", detail)
+        else:
+            add(OK, "cron daemon", detail)
     ok, route = alert_route()
     add(OK if ok else WARN, "alert route", route,
         "" if ok else "Install notify-send (libnotify-bin) or run on macOS; alerts still land in .team/alerts.jsonl.")
     for rec in every:
         for path in rec.get("paths", []):
             if not Path(path).exists():
-                add(FAIL, f"wake {rec['id']}", f"cron line uses {path}, which no longer exists",
+                source = 'LaunchAgent' if rec.get('scheduler') == 'launchd' else 'cron line'
+                add(FAIL, f"wake {rec['id']}", f"{source} uses {path}, which no longer exists",
                     f"`team cancel {rec['id']}` and re-arm from the current install.")
     problems, armed = wakes.reconcile(repo)
     if problems:

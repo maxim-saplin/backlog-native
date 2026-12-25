@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
+
+- `team every` uses per-user launchd jobs on macOS and retains cron on Linux. Existing recurring wakes keep their original scheduler. `team wakes` checks both the installed plist and the loaded job. `team check --probe-scheduler` verifies actual execution with a disposable job.
 
 - `team`: an optional `env` table on a team sets environment variables (for example `PATH`) on its herdr workspace and role tabs; `${REPO}` and existing environment variables expand, and the values are applied on `up` and `restart`.
 

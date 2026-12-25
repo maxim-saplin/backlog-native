@@ -402,8 +402,10 @@ class CheckAdditions(Base):  # 8, 11, 13, 15
         self.assertIn("[warn] cron daemon", out)  # no every-wakes armed yet: a warning only
         wid = self.arm("every", "5m", "claude/qa", "x")
         out = self.sb.run_team("check", env={"FAKE_NO_CRON": "1"}).stdout
-        self.assertIn("[FAIL] cron daemon", out)
-        out = self.sb.run_team("check", env={"TEAM_NOTIFY_SEND": "/nonexistent/notify-send"}).stdout
+        # This sandbox explicitly injects cron. macOS can start it on demand.
+        self.assertIn("[warn] cron daemon" if sys.platform == 'darwin' else "[FAIL] cron daemon", out)
+        out = self.sb.run_team("check", env={"TEAM_NOTIFY_SEND": "/nonexistent/notify-send",
+                                                "TEAM_OSASCRIPT": "/nonexistent/osascript"}).stdout
         self.assertIn("[warn] alert route", out)
         rec_path = self.sb.repo / ".team" / "wakes" / f"{wid}.json"
         rec = json.loads(rec_path.read_text())

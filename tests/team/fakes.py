@@ -237,7 +237,8 @@ class Sandbox:
     """A temp world: HOME, bin dir with fakes, a repo, and an isolated intercom broker socket."""
 
     def __init__(self):
-        self._tmp = tempfile.TemporaryDirectory(prefix="team-test-")
+        # macOS TMPDIR plus the nested broker path exceeds sockaddr_un.sun_path.
+        self._tmp = tempfile.TemporaryDirectory(prefix="team-test-", dir="/tmp")
         root = Path(self._tmp.name).resolve()
         self.root = root
         self.home = root / "home"
@@ -258,6 +259,7 @@ class Sandbox:
             "HOME": str(self.home), "PATH": f"{self.bin}:/usr/bin:/bin", "FAKE_STATE": str(self.state),
             "TEAM_HERDR": str(self.bin / "herdr"), "TEAM_PI": str(self.bin / "pi"), "TEAM_NODE": str(self.bin / "node"),
             "TEAM_CRONTAB": str(self.bin / "crontab"), "TEAM_NOTIFY_SEND": str(self.bin / "notify-send"),
+            "TEAM_OSASCRIPT": str(self.bin / "notify-send"),
             "TEAM_CLAUDE": str(self.bin / "claude"), "TEAM_PGREP": str(self.bin / "pgrep"), "TEAM_INTERCOM_CLI": str(self.root / "cli.mjs"),
             "PI_CODING_AGENT_DIR": str(self.agent_dir), "TEAM_CONFIRM_TIMEOUT": "1", "TEAM_WAIT_POLL": "0.2", "TEAM_WHEN_BACKOFF": "0.1", "TEAM_WHEN_ATTEMPTS": "3",
             "LANG": "C.UTF-8",

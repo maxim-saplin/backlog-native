@@ -31,6 +31,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     c = sub.add_parser("check", help="verify the host and repo; prints fixes, installs nothing")
     c.add_argument("team", nargs="?", help="check only what this team needs")
+    c.add_argument('--probe-scheduler', action='store_true', help='schedule and remove a disposable test job')
     u = sub.add_parser("up", help="start a team (or --all) in herdr")
     u.add_argument("team", nargs="?")
     u.add_argument("--all", action="store_true")
@@ -43,7 +44,7 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("send", help="deliver a waking message to <team>/<role>")
     s.add_argument("target")
     s.add_argument("text")
-    e = sub.add_parser("every", help="recurring wake via cron")
+    e = sub.add_parser("every", help="recurring wake via launchd or cron")
     e.add_argument("interval")
     e.add_argument("agent")
     e.add_argument("text")
@@ -100,6 +101,8 @@ def dispatch(args) -> int:
     herdr = Herdr()
     if cmd == "check":
         roster = load(repo) if args.team else None
+        if args.probe_scheduler:
+            print(f'[  ok] {wakes.probe_scheduler(repo)}: disposable job executed and removed')
         items = run_checks(repo, roster, herdr, roster.select(args.team) if roster else None)
         print(render(items))
         return EXIT_FAIL if any(i.level == FAIL for i in items) else OK
@@ -122,7 +125,7 @@ def dispatch(args) -> int:
         return res.code
     if cmd == "every":
         rec = wakes.arm_every(repo, args.interval, args.agent, args.text, args.while_cmd)
-        print(f"armed {rec['id']}: every {rec['interval']} -> {rec['agent']} (cron {rec['cron']})")
+        print(f"armed {rec['id']}: every {rec['interval']} -> {rec['agent']} ({rec['scheduler']})")
         return OK
     if cmd == "when":
         rec = wakes.arm_when(repo, args.condition, args.agent, args.text)
